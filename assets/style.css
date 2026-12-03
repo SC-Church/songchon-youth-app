@@ -1,0 +1,131 @@
+body { background:#f4f6fa; font-family: -apple-system, "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", sans-serif; }
+.page { padding: 12px 4px 90px; }
+.navbar-brand { font-weight: 700; font-size: 1.05rem; }
+.avatar { border-radius: 50%; object-fit: cover; background:#e9eef5; flex-shrink:0; }
+.upload-box { border: 2px dashed #b8c2d1; border-radius: 10px; padding: 14px; text-align:center; color:#5b6b80; background:#fff; cursor:pointer; }
+.stat-card .fs-3 { line-height: 1.2; }
+.student-row { display:flex; align-items:center; gap:10px; padding:10px 12px; background:#fff; border-radius:12px; margin-bottom:8px; box-shadow:0 1px 2px rgba(0,0,0,.05); }
+.student-row a { color: inherit; text-decoration: none; }
+.att-row { background:#fff; border-radius:12px; padding:10px 12px; margin-bottom:8px; box-shadow:0 1px 2px rgba(0,0,0,.05); }
+
+
+.bottom-nav { position: fixed; bottom: 0; left: 0; right: 0; background:#fff; border-top:1px solid #dde3ec; display:flex; z-index:1030; padding-bottom: env(safe-area-inset-bottom); }
+.bottom-nav a { flex:1; text-align:center; padding:8px 0 6px; color:#5b6b80; text-decoration:none; font-size:.72rem; }
+.bottom-nav a i { display:block; font-size:1.3rem; }
+.bottom-nav a.active { color:#0d6efd; }
+.card { border-radius: 12px; border: none; }
+.table { margin-bottom: 0; }
+.form-control, .form-select { font-size: 16px; } /* iOS 확대 방지 */
+.alert-row { border-left: 4px solid #dc3545; }
+.alert-row.warn { border-left-color: #ffc107; }
+.small-muted { font-size:.8rem; color:#6c7a8d; }
+@media (min-width: 768px) { .page { padding: 18px 8px 40px; } .bottom-nav { display:none; } }
+.Select-control, .dash-dropdown { font-size: 16px; }
+/* 출석 버튼: 한 줄 5칸, 선택 시 상태별 색상 */
+.att-radio { display:grid; grid-template-columns: repeat(5, 1fr); gap:6px; }
+.att-radio .form-check { margin:0 !important; padding:0 !important; }
+.att-radio .form-check label { width:100%; padding:8px 0; font-size:.88rem; }
+.att-radio .form-check:nth-child(1) .btn-check:checked + label { background:#198754; border-color:#198754; color:#fff; }
+.att-radio .form-check:nth-child(2) .btn-check:checked + label { background:#dc3545; border-color:#dc3545; color:#fff; }
+.att-radio .form-check:nth-child(3) .btn-check:checked + label { background:#ffc107; border-color:#ffc107; color:#000; }
+.att-radio .form-check:nth-child(4) .btn-check:checked + label { background:#0dcaf0; border-color:#0dcaf0; color:#000; }
+.att-radio .form-check:nth-child(5) .btn-check:checked + label { background:#6c757d; border-color:#6c757d; color:#fff; }
+/* 일정 달력 */
+.cal-grid { display:grid; grid-template-columns: repeat(7, 1fr); gap:2px; }
+.cal-head { text-align:center; font-size:.8rem; font-weight:700; padding:4px 0; color:#5b6b80; }
+.cal-day { min-height:76px; background:#f8f9fb; border-radius:6px; padding:3px; cursor:pointer; overflow:hidden; }
+.cal-day:hover { background:#eaf1ff; }
+.cal-day .num { font-size:.8rem; font-weight:600; }
+.cal-day.other { opacity:.4; }
+.cal-day.today { outline:2px solid #0d6efd; }
+.sun, .cal-day.sun .num { color:#dc3545; }
+.sat, .cal-day.sat .num { color:#0d6efd; }
+.cal-ev { font-size:.68rem; color:#fff; border-radius:3px; padding:0 3px; margin-top:2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+@media (max-width: 576px) { .cal-day { min-height:58px; } .cal-ev { font-size:.6rem; } }
+
+/* =========================================================
+   디자인 테마: 네이비 · 금색 · 아이보리 (송촌장로교회)
+   ========================================================= */
+:root {
+  --holy-navy: #1c2f5a;
+  --holy-navy-2: #2a4a85;
+  --holy-gold: #c5a059;
+  --holy-gold-soft: #e9dcc0;
+  --holy-ivory: #faf8f3;
+  --holy-ink: #26324a;
+  --bs-primary: #1c2f5a;
+  --bs-primary-rgb: 28, 47, 90;
+  --bs-link-color: #2a4a85;
+  --bs-link-color-rgb: 42, 74, 133;
+  --bs-link-hover-color: #1c2f5a;
+  --bs-body-color: #26324a;
+  --bs-body-bg: #faf8f3;
+  --serif: "Nanum Myeongjo", "나눔명조", "Noto Serif KR", "AppleMyungjo", "Batang", "바탕", serif;
+}
+body {
+  color: var(--holy-ink);
+  background:
+    linear-gradient(180deg, rgba(250,248,243,.50) 0, rgba(250,248,243,.82) 150px, var(--holy-ivory) 330px),
+    url("/assets/bg-church.jpg") center top / max(100%, 760px) auto no-repeat,
+    var(--holy-ivory);
+  background-attachment: scroll;
+}
+/* 상단바 */
+.navbar-holy {
+  background: linear-gradient(100deg, #15244a 0%, #1c2f5a 55%, #2a4a85 100%) !important;
+  border-bottom: 2px solid var(--holy-gold);
+  box-shadow: 0 2px 14px rgba(21,36,74,.25);
+}
+.navbar-holy .navbar-brand { display:flex; align-items:center; gap:10px; }
+.navbar-holy .brand-logo { height: 26px; width: auto; }
+.navbar-holy .brand-sub { font-family: var(--serif); font-weight: 700; font-size: .95rem; color: #fff;
+  border-left: 1px solid rgba(197,160,89,.7); padding-left: 10px; letter-spacing: .5px; }
+.navbar-holy .nav-link { color: rgba(255,255,255,.82) !important; font-size: .92rem; }
+.navbar-holy .nav-link:hover { color: #fff !important; }
+.navbar-holy .nav-link.active { color: #fff !important; box-shadow: inset 0 -2px 0 var(--holy-gold); }
+@media (max-width: 400px) { .navbar-holy .brand-sub { display:none; } }
+/* 제목 */
+.page h4, .page h5, .modal-title, .hero h2 { font-family: var(--serif); color: var(--holy-navy); letter-spacing: .3px; }
+.page > div:first-child h4::after { content:""; display:block; width: 34px; height: 2px; background: var(--holy-gold); margin-top: 6px; }
+/* 카드 */
+.card { background: rgba(255,255,255,.96); box-shadow: 0 2px 10px rgba(28,47,90,.07) !important;
+  border: 1px solid #eee6d6 !important; }
+.card .fw-bold { color: var(--holy-navy); }
+.bg-light.card, .card.bg-light { background: #fffdf8 !important; }
+.stat-card { border-top: 3px solid var(--holy-gold) !important; }
+.stat-card .fs-3 { font-family: var(--serif); color: var(--holy-navy); }
+.student-row, .att-row { border: 1px solid #f0e9da; box-shadow: 0 1px 4px rgba(28,47,90,.05); }
+/* 버튼 */
+.btn-primary { --bs-btn-bg:#1c2f5a; --bs-btn-border-color:#1c2f5a; --bs-btn-hover-bg:#2a4a85; --bs-btn-hover-border-color:#2a4a85;
+  --bs-btn-active-bg:#15244a; --bs-btn-active-border-color:#15244a; --bs-btn-disabled-bg:#1c2f5a; --bs-btn-disabled-border-color:#1c2f5a; }
+.btn-outline-primary { --bs-btn-color:#1c2f5a; --bs-btn-border-color:#1c2f5a; --bs-btn-hover-bg:#1c2f5a; --bs-btn-hover-border-color:#1c2f5a;
+  --bs-btn-active-bg:#1c2f5a; --bs-btn-active-border-color:#1c2f5a; }
+.btn-gold { background: var(--holy-gold); border-color: var(--holy-gold); color: #fff; }
+.btn-gold:hover { background: #b08a45; border-color: #b08a45; color: #fff; }
+.bg-primary { background-color: var(--holy-navy) !important; }
+.text-primary { color: var(--holy-navy-2) !important; }
+.form-control:focus, .form-select:focus { border-color: var(--holy-gold); box-shadow: 0 0 0 .2rem rgba(197,160,89,.22); }
+.form-check-input:checked { background-color: var(--holy-navy); border-color: var(--holy-navy); }
+.nav-tabs .nav-link.active { color: var(--holy-navy); border-top: 2px solid var(--holy-gold); font-weight: 600; }
+.nav-tabs .nav-link { color: #6b7590; }
+.table > thead th { color: var(--holy-navy); border-bottom: 2px solid var(--holy-gold-soft); font-weight: 600; }
+.progress-bar { background-color: var(--holy-navy-2); }
+/* 하단 메뉴 */
+.bottom-nav { background: rgba(255,255,255,.97); border-top: 1px solid #eadfc8; box-shadow: 0 -2px 12px rgba(28,47,90,.06); }
+.bottom-nav a.active, .bottom-nav a:hover { color: var(--holy-navy); }
+.bottom-nav a.active i { color: var(--holy-gold); }
+/* 홈 상단 배너 */
+.hero { position: relative; border-radius: 16px; overflow: hidden; margin-bottom: 16px; color: #fff;
+  background: linear-gradient(100deg, rgba(21,36,74,.88) 0%, rgba(28,47,90,.62) 50%, rgba(28,47,90,.15) 100%),
+              url("/assets/bg-church.jpg") 60% 30% / cover no-repeat;
+  box-shadow: 0 6px 24px rgba(21,36,74,.22); border: 1px solid rgba(197,160,89,.45); }
+.hero-inner { padding: 26px 24px 22px; max-width: 560px; }
+.hero h2 { color: #fff; font-size: 1.45rem; font-weight: 700; margin: 0 0 4px; }
+.hero .role { color: var(--holy-gold-soft); font-size: .85rem; letter-spacing: 1px; }
+.hero .verse { font-family: var(--serif); margin-top: 14px; font-size: .92rem; line-height: 1.6; color: #f4efe3;
+  border-left: 2px solid var(--holy-gold); padding-left: 10px; }
+.hero .verse small { display:block; color: var(--holy-gold-soft); font-size: .78rem; margin-top: 2px; }
+/* 달력 색 맞춤 */
+.cal-day { background: #fffdf8; border: 1px solid #f1eadb; }
+.cal-day:hover { background: #f5efe2; }
+.cal-day.today { outline: 2px solid var(--holy-gold); }

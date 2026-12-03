@@ -1,0 +1,21 @@
+{
+ "name": "교회학교 출석·학생관리",
+ "short_name": "교회학교",
+ "start_url": "/",
+ "display": "standalone",
+ "background_color": "#faf8f3",
+ "theme_color": "#1c2f5a",
+ "icons": [
+  {
+   "src": "/assets/icon-192.png",
+   "sizes": "192x192",
+   "type": "image/png"
+  },
+  {
+   "src": "/assets/icon-512.png",
+   "sizes": "512x512",
+   "type": "image/png",
+   "purpose": "any maskable"
+  }
+ ]
+}

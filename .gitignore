@@ -1,0 +1,12 @@
+.env
+local_data/
+__pycache__/
+*.pyc
+service_account*.json
+client_secret*.json
+token*.json
+# 학생·교사 개인정보 원본 (저장소에 올리지 않음)
+청소년부_2027/
+*.xlsx
+*.xls
+*.csv

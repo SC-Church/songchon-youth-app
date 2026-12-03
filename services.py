@@ -1,0 +1,574 @@
+"""업무 로직: 감사기록, 출석, 결석 알림, 반 합치기/나누기, 진급, 통계."""
+import base64
+import io
+from collections import defaultdict
+from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo
+
+import config
+from data import store
+from data.base import now_str
+from data.schema import PRESENT_STATUS
+
+
+# ---------------- 공통 ----------------
+def today():
+    return datetime.now(ZoneInfo(config.TIMEZONE)).date()
+
+
+def last_service_day(d=None):
+    d = d or today()
+    wd = int(store.setting("attendance_weekday") or 6)
+    return d - timedelta(days=(d.weekday() - wd) % 7)
+
+
+def parse_date(s):
+    try:
+        return datetime.strptime(str(s)[:10], "%Y-%m-%d").date()
+    except Exception:
+        return None
+
+
+def to_int(v, default=0):
+    try:
+        return int(float(str(v).replace(",", "").strip()))
+    except Exception:
+        return default
+
+
+def won(v):
+    return f"{to_int(v):,}원"
+
+
+def audit(user, action, table="", record_id="", detail=""):
+    try:
+        store.insert("audit_log", {
+            "ts": now_str(), "user": (user or {}).get("name", "-") + f"({(user or {}).get('username', '')})",
+            "action": action, "table": table, "record_id": record_id, "detail": str(detail)[:500],
+        })
+    except Exception:
+        pass
+
+
+def class_name_map():
+    return {c["id"]: c["name"] for c in store.all("classes")}
+
+
+def staff_name_map():
+    return {s["id"]: s["name"] for s in store.all("staff")}
+
+
+def class_teachers(class_id):
+    return [s for s in store.all("staff")
+            if s.get("active") != "N" and class_id in (s.get("class_ids") or "").split(",")]
+
+
+# ---------------- 파일 업로드 ----------------
+def decode_upload(contents):
+    """dcc.Upload 의 contents(data URL) -> (bytes, mimetype)"""
+    header, b64 = contents.split(",", 1)
+    mime = header.split(";")[0].replace("data:", "") or "application/octet-stream"
+    return base64.b64decode(b64), mime
+
+
+def shrink_image(content, max_side=1280, quality=82):
+    """사진 용량 줄이기 (구글 드라이브 저장공간 절약)"""
+    try:
+        from PIL import Image, ImageOps
+        img = Image.open(io.BytesIO(content))
+        img = ImageOps.exif_transpose(img)
+        if img.mode not in ("RGB", "L"):
+            img = img.convert("RGB")
+        img.thumbnail((max_side, max_side))
+        out = io.BytesIO()
+        img.save(out, "JPEG", quality=quality, optimize=True)
+        return out.getvalue(), "image/jpeg"
+    except Exception:
+        return content, None
+
+
+def save_upload(contents, filename, kind, image=False):
+    content, mime = decode_upload(contents)
+    if len(content) > config.MAX_UPLOAD_MB * 1024 * 1024:
+        raise ValueError(f"파일이 너무 큽니다 (최대 {config.MAX_UPLOAD_MB}MB)")
+    if image or (mime or "").startswith("image/"):
+        small, m2 = shrink_image(content)
+        if m2:
+            content, mime = small, m2
+            filename = filename.rsplit(".", 1)[0] + ".jpg"
+    return store.save_file(content, filename, mime, kind)
+
+
+# ---------------- 출석 ----------------
+def attendance_on(date_str, class_id=None, dept_id=None):
+    rows = store.find("attendance", date=date_str)
+    if class_id:
+        rows = [r for r in rows if r["class_id"] == class_id]
+    if dept_id:
+        rows = [r for r in rows if r["dept_id"] == dept_id]
+    return rows
+
+
+def save_attendance(user, date_str, dept_id, class_id, marks):
+    """marks: {student_id: (status, reason)} — 같은 날짜 기록이 있으면 수정, 없으면 추가"""
+    existing = {r["student_id"]: r for r in store.find("attendance", date=date_str)}
+    ts = now_str()
+    ins, upd = [], []
+    for sid, (status, reason) in marks.items():
+        if not status:
+            continue
+        r = existing.get(sid)
+        if r:
+            if r["status"] != status or r["reason"] != (reason or "") or r["class_id"] != class_id:
+                upd.append((r["id"], {"status": status, "reason": reason or "", "class_id": class_id,
+                                      "checked_by": user["name"], "updated_at": ts}))
+        else:
+            ins.append({"date": date_str, "dept_id": dept_id, "class_id": class_id, "student_id": sid,
+                        "status": status, "reason": reason or "", "checked_by": user["name"],
+                        "updated_at": ts})
+    store.insert_many("attendance", ins)
+    store.update_many("attendance", upd)
+    audit(user, "출석저장", "attendance", class_id, f"{date_str} 신규 {len(ins)} 수정 {len(upd)}")
+    return len(ins), len(upd)
+
+
+def absence_info(student_ids=None):
+    """학생별 연속 결석 정보 계산.
+
+    - 최근 기록부터 거꾸로 '사유 없는 결석'이 이어진 횟수를 셉니다.
+    - 결석에 사유가 적혀 있거나, 연속 결석 기간 중 '특이사항 확인(사유 있음)' 심방 기록이 있으면
+      알림에서 제외(확인됨)합니다.
+    """
+    by_student = defaultdict(list)
+    for r in store.all("attendance"):
+        if student_ids is None or r["student_id"] in student_ids:
+            by_student[r["student_id"]].append(r)
+    visits = defaultdict(list)
+    for v in store.all("visits"):
+        visits[v["student_id"]].append(v)
+    info = {}
+    for sid, rows in by_student.items():
+        rows.sort(key=lambda r: r["date"], reverse=True)
+        streak = []
+        for r in rows:
+            if r["status"] == "결석" and not (r.get("reason") or "").strip():
+                streak.append(r["date"])
+            else:
+                break
+        last_present = next((r["date"] for r in rows if r["status"] in PRESENT_STATUS), "")
+        vs = sorted(visits.get(sid, []), key=lambda v: v["date"], reverse=True)
+        excused = False
+        visits_in_streak = []
+        if streak:
+            start = parse_date(streak[-1]) - timedelta(days=6)
+            visits_in_streak = [v for v in vs if (parse_date(v["date"]) or date.min) >= start]
+            excused = any(v.get("excused") == "Y" for v in visits_in_streak)
+        info[sid] = {
+            "streak": len(streak), "since": streak[-1] if streak else "",
+            "last_present": last_present, "excused": excused,
+            "visit_count": len(visits_in_streak),
+            "last_visit": vs[0]["date"] if vs else "",
+        }
+    return info
+
+
+def absence_alerts(students):
+    """알림 대상 학생 목록 (students: 볼 수 있는 학생 행 목록)"""
+    th = to_int(store.setting("absence_alert_weeks"), 2)
+    esc = to_int(store.setting("absence_escalate_weeks"), 4)
+    ids = {s["id"] for s in students if s.get("status") in ("재적", "새친구", "")}
+    info = absence_info(ids)
+    out = []
+    for s in students:
+        i = info.get(s["id"])
+        if not i or s["id"] not in ids or i["streak"] < th or i["excused"]:
+            continue
+        level = "교역자 보고" if i["streak"] >= esc else "담당교사 확인"
+        out.append({**i, "student": s, "level": level})
+    out.sort(key=lambda a: -a["streak"])
+    return out
+
+
+def weekly_summary(dept_id, class_ids=None, weeks=12):
+    """최근 N주 날짜별 출석 인원/기록 인원"""
+    rows = [r for r in store.all("attendance") if r["dept_id"] == dept_id
+            and (class_ids is None or r["class_id"] in class_ids)]
+    dates = sorted({r["date"] for r in rows}, reverse=True)[:weeks]
+    out = []
+    for d in sorted(dates):
+        day = [r for r in rows if r["date"] == d]
+        present = sum(1 for r in day if r["status"] in PRESENT_STATUS)
+        out.append({"date": d, "present": present, "total": len(day)})
+    return out
+
+
+def class_stats(dept_id, start, end, class_ids=None):
+    rows = [r for r in store.all("attendance") if r["dept_id"] == dept_id and start <= r["date"] <= end
+            and (class_ids is None or r["class_id"] in class_ids)]
+    res = defaultdict(lambda: {"present": 0, "total": 0, "dates": set()})
+    for r in rows:
+        x = res[r["class_id"]]
+        x["total"] += 1
+        x["dates"].add(r["date"])
+        if r["status"] in PRESENT_STATUS:
+            x["present"] += 1
+    return res
+
+
+def student_stats(student_ids, start, end):
+    res = defaultdict(lambda: defaultdict(int))
+    for r in store.all("attendance"):
+        if r["student_id"] in student_ids and start <= r["date"] <= end:
+            res[r["student_id"]][r["status"]] += 1
+            res[r["student_id"]]["total"] += 1
+    return res
+
+
+# ---------------- 반 이동 / 합치기 / 나누기 / 진급 ----------------
+def move_students(user, student_ids, to_class_id, reason, move_attendance=False, to_dept_id=None):
+    if not student_ids:
+        return 0
+    to_class = store.get("classes", to_class_id) if to_class_id else None
+    dept_id = to_dept_id or (to_class or {}).get("dept_id")
+    d = today().isoformat()
+    hist, upd, att_upd = [], [], []
+    att_all = store.all("attendance") if move_attendance else []
+    for sid in student_ids:
+        s = store.get("students", sid)
+        if not s:
+            continue
+        hist.append({"student_id": sid, "from_class_id": s["class_id"], "to_class_id": to_class_id or "",
+                     "date": d, "reason": reason, "moved_attendance": "Y" if move_attendance else "N",
+                     "by": user["name"]})
+        ch = {"class_id": to_class_id or "", "updated_at": now_str()}
+        if dept_id:
+            ch["dept_id"] = dept_id
+        upd.append((sid, ch))
+        if move_attendance and to_class_id:
+            att_upd += [(r["id"], {"class_id": to_class_id}) for r in att_all
+                        if r["student_id"] == sid and r["class_id"] == s["class_id"]]
+    store.update_many("students", upd)
+    store.insert_many("class_history", hist)
+    if att_upd:
+        store.update_many("attendance", att_upd)
+    audit(user, "반이동", "students", to_class_id, f"{len(upd)}명 · {reason} · 출석이동 {len(att_upd)}건")
+    return len(upd)
+
+
+def merge_classes(user, src_id, dst_id, move_attendance=True):
+    src = store.get("classes", src_id)
+    dst = store.get("classes", dst_id)
+    ids = [s["id"] for s in store.find("students", class_id=src_id)]
+    n = move_students(user, ids, dst_id, f"반 합치기: {src['name']} → {dst['name']}", move_attendance)
+    store.update("classes", src_id, {"active": "N", "merged_into": dst_id})
+    # 담당교사 배정도 함께 이동
+    upd = []
+    for t in class_teachers(src_id):
+        cl = [c for c in t["class_ids"].split(",") if c and c != src_id]
+        if dst_id not in cl:
+            cl.append(dst_id)
+        upd.append((t["id"], {"class_ids": ",".join(cl)}))
+    store.update_many("staff", upd)
+    audit(user, "반합치기", "classes", dst_id, f"{src['name']} → {dst['name']} ({n}명)")
+    return n
+
+
+def promote(user, mapping, move_attendance=False):
+    """mapping: {원래반id: 대상반id | 'GRADUATE' | ''}  — 각 반 학생을 한 번에 이동"""
+    total = 0
+    # 먼저 이동 대상 학생 목록을 확정한 뒤 이동해야 연쇄 이동(중1→중2→중3)이 생기지 않음
+    plan = {cid: [s["id"] for s in store.find("students", class_id=cid)
+                  if s.get("status") in ("재적", "새친구", "휴면", "")]
+            for cid in mapping}
+    for cid, target in mapping.items():
+        ids = plan[cid]
+        if not target or not ids:
+            continue
+        if target == "GRADUATE":
+            d = today().isoformat()
+            store.update_many("students", [(i, {"status": "졸업", "left_at": d}) for i in ids])
+            audit(user, "졸업처리", "students", cid, f"{len(ids)}명")
+            total += len(ids)
+        else:
+            total += move_students(user, ids, target, "일괄 진급", move_attendance)
+    return total
+
+
+def purge_expired(user):
+    """졸업/이동 후 보관기간이 지난 학생 개인정보 파기(이름 외 정보 삭제)"""
+    years = to_int(store.setting("retention_years"), 3)
+    limit = today() - timedelta(days=365 * years)
+    targets = []
+    for s in store.all("students"):
+        if s.get("status") in ("졸업", "이동") and s.get("left_at"):
+            d = parse_date(s["left_at"])
+            if d and d < limit and s.get("phone") != "(파기됨)":
+                targets.append(s)
+    clear = ["phone", "birth", "school", "father_name", "father_phone", "mother_name",
+             "mother_phone", "address", "note"]
+    upd = []
+    for s in targets:
+        if s.get("photo_file_id"):
+            store.delete_file(s["photo_file_id"])
+        ch = {c: "" for c in clear}
+        ch.update({"phone": "(파기됨)", "photo_file_id": ""})
+        upd.append((s["id"], ch))
+    store.update_many("students", upd)
+    if upd:
+        audit(user, "개인정보파기", "students", "", f"{len(upd)}명")
+    return len(upd)
+
+
+# ---------------- 새친구 ----------------
+def newcomer_progress(nc):
+    weeks = to_int(store.setting("newcomer_settle_weeks"), 8)
+    need = to_int(store.setting("newcomer_settle_count"), 4)
+    start = parse_date(nc.get("first_visit")) or today()
+    end = start + timedelta(weeks=weeks)
+    att = [r for r in store.find("attendance", student_id=nc["student_id"])
+           if start.isoformat() <= r["date"] <= end.isoformat() and r["status"] in PRESENT_STATUS]
+    elapsed = max(0, min(weeks, (today() - start).days // 7 + 1))
+    return {"count": len(att), "need": need, "weeks": weeks, "elapsed": elapsed,
+            "settled": len(att) >= need, "end": end.isoformat()}
+
+
+def upcoming_birthdays(students, days=7):
+    t = today()
+    out = []
+    for s in students:
+        b = parse_date(s.get("birth"))
+        if not b:
+            continue
+        for y in (t.year, t.year + 1):
+            try:
+                nb = b.replace(year=y)
+            except ValueError:
+                nb = date(y, 3, 1)
+            if 0 <= (nb - t).days <= days:
+                out.append((nb, s))
+                break
+    out.sort(key=lambda x: x[0])
+    return out
+
+
+def visible_students(user, dept_id, include_left=False):
+    import auth
+    if not dept_id or not auth.has(user, "students"):
+        return []
+    rows = [s for s in store.all("students") if s.get("dept_id") == dept_id]
+    if not auth.class_scope_all(user):
+        mine = auth.my_class_ids(user)
+        rows = [s for s in rows if s.get("class_id") in mine]
+    if not include_left:
+        rows = [s for s in rows if s.get("status") not in ("졸업", "이동")]
+    rows.sort(key=lambda s: s.get("name", ""))
+    return rows
+
+
+# ---------------- 주일 예배 보고서 ----------------
+def short_class(name):
+    """'중1 남자반' → '중1남', '고2 여자A반' → '고2여A'"""
+    import re
+    m = re.fullmatch(r"(중|고)(\d)\s*(남|여)자?\s*([A-Za-z]?)반?", (name or "").strip())
+    return f"{m.group(1)}{m.group(2)}{m.group(3)}{m.group(4)}" if m else (name or "")
+
+
+def report_row(dept_id, date_str):
+    rows = [r for r in store.find("reports", dept_id=dept_id, date=date_str)]
+    return rows[0] if rows else None
+
+
+def save_report(user, dept_id, date_str, changes):
+    changes = {**changes, "updated_by": user["name"], "updated_at": now_str()}
+    r = report_row(dept_id, date_str)
+    if r:
+        store.update("reports", r["id"], changes)
+    else:
+        store.insert("reports", {"dept_id": dept_id, "date": date_str, **changes})
+
+
+def offering_kinds():
+    return [k.strip() for k in (store.setting("offering_kinds") or "").split(",") if k.strip()]
+
+
+def offerings_on(dept_id, date_str):
+    return {o["kind"]: o for o in store.find("offerings", dept_id=dept_id, date=date_str)}
+
+
+def save_offerings(user, dept_id, date_str, values):
+    """values: {kind: (count, amount)} — 둘 다 비면 기존 기록 삭제"""
+    old = offerings_on(dept_id, date_str)
+    ts = now_str()
+    ins, upd, dele = [], [], []
+    for kind, (cnt, amt) in values.items():
+        cnt, amt = str(to_int(cnt, 0) or ""), str(to_int(amt, 0) or "")
+        o = old.get(kind)
+        if not cnt and not amt:
+            if o:
+                dele.append(o["id"])
+            continue
+        ch = {"count": cnt, "amount": amt, "updated_by": user["name"], "updated_at": ts}
+        if o:
+            upd.append((o["id"], ch))
+        else:
+            ins.append({"dept_id": dept_id, "date": date_str, "kind": kind, **ch})
+    store.insert_many("offerings", ins)
+    store.update_many("offerings", upd)
+    if dele:
+        store.delete_many("offerings", dele)
+    audit(user, "헌금저장", "offerings", "", f"{date_str} {len(ins) + len(upd)}건")
+
+
+def class_notes_on(dept_id, date_str):
+    return {n["class_id"]: n for n in store.find("class_notes", dept_id=dept_id, date=date_str)}
+
+
+def save_class_note(user, dept_id, class_id, date_str, memo):
+    memo = (memo or "").strip()
+    old = [n for n in store.find("class_notes", date=date_str) if n["class_id"] == class_id]
+    if old:
+        if old[0]["memo"] != memo:
+            store.update("class_notes", old[0]["id"], {"memo": memo, "by": user["name"], "updated_at": now_str()})
+    elif memo:
+        store.insert("class_notes", {"date": date_str, "dept_id": dept_id, "class_id": class_id, "memo": memo,
+                                     "by": user["name"], "updated_at": now_str()})
+
+
+def report_staff(dept_id):
+    """보고서 교사 출결 대상: 부서 교사(전도사 제외). (표시 반명, 교사) 목록 — 반 순서대로"""
+    classes = sorted([c for c in store.find("classes", dept_id=dept_id) if c.get("active") != "N"],
+                     key=lambda c: to_int(c.get("sort")))
+    order = {c["id"]: i for i, c in enumerate(classes)}
+    names = {c["id"]: short_class(c["name"]) for c in classes}
+    out = []
+    for s in store.all("staff"):
+        if s.get("active") == "N" or s.get("role") == "admin":
+            continue
+        ds = [d for d in (s.get("dept_ids") or "").split(",") if d]
+        if ds and dept_id not in ds:
+            continue
+        cids = [c for c in (s.get("class_ids") or "").split(",") if c in order]
+        if cids:
+            label, key = ",".join(names[c] for c in cids), (0, min(order[c] for c in cids))
+        else:
+            label = (s.get("ministry") or s.get("position") or "").split(",")[0].strip()
+            label = label.replace(" 담임", "") or "교사"
+            key = (2, 0) if s.get("role") == "head" else (1, 0)
+        out.append((key, label, s))
+    out.sort(key=lambda x: (x[0], x[1], x[2]["name"]))
+    return [(label, s) for _, label, s in out]
+
+
+def staff_attendance_on(dept_id, date_str):
+    return {r["staff_id"]: r for r in store.find("staff_attendance", dept_id=dept_id, date=date_str)}
+
+
+def save_staff_attendance(user, dept_id, date_str, marks):
+    """marks: {staff_id: (status, reason)}"""
+    old = staff_attendance_on(dept_id, date_str)
+    ts = now_str()
+    ins, upd, dele = [], [], []
+    for sid, (st, rs) in marks.items():
+        o = old.get(sid)
+        if not st:
+            if o:
+                dele.append(o["id"])
+            continue
+        if o:
+            if o["status"] != st or o["reason"] != (rs or ""):
+                upd.append((o["id"], {"status": st, "reason": rs or "", "updated_at": ts}))
+        else:
+            ins.append({"date": date_str, "dept_id": dept_id, "staff_id": sid, "status": st,
+                        "reason": rs or "", "updated_at": ts})
+    store.insert_many("staff_attendance", ins)
+    store.update_many("staff_attendance", upd)
+    if dele:
+        store.delete_many("staff_attendance", dele)
+
+
+def upcoming_plans(dept_id, date_str, days=35):
+    d = parse_date(date_str) or today()
+    end = (d + timedelta(days=days)).isoformat()
+    rows = [p for p in store.find("plans", dept_id=dept_id)
+            if (p.get("end_date") or p["date"]) >= date_str and p["date"] <= end]
+    return sorted(rows, key=lambda p: p["date"])
+
+
+def korean_md(date_str):
+    d = parse_date(date_str)
+    return f"{d.month}월{d.day}일" if d else date_str
+
+
+def report_data(dept_id, date_str):
+    """예배 보고서 한 장에 필요한 값 전부"""
+    rep = report_row(dept_id, date_str) or {}
+    classes = sorted([c for c in store.find("classes", dept_id=dept_id) if c.get("active") != "N"],
+                     key=lambda c: to_int(c.get("sort")))
+    students = [s for s in store.find("students", dept_id=dept_id) if s.get("status") not in ("졸업", "이동")]
+    att = {r["student_id"]: r for r in attendance_on(date_str, dept_id=dept_id)}
+    class_rows = []
+    for c in classes:
+        mem = sorted([s for s in students if s.get("class_id") == c["id"]], key=lambda s: s["name"])
+        if not mem:
+            continue
+        pres = [s["name"] for s in mem if att.get(s["id"], {}).get("status") in PRESENT_STATUS]
+        absn = []
+        for s in mem:
+            r = att.get(s["id"])
+            if r and r["status"] in PRESENT_STATUS:
+                continue
+            reason = (r or {}).get("reason", "").strip()
+            absn.append(f"{s['name']}({reason})" if reason else s["name"])
+        class_rows.append({"name": short_class(c["name"]), "enrolled": len(mem), "present": len(pres),
+                           "present_names": pres, "absent_names": absn,
+                           "checked": sum(1 for s in mem if s["id"] in att)})
+    # 반 미배정 새친구 중 그날 출석(첫 방문 포함)
+    nc_first = {n["student_id"]: n for n in store.find("newcomers", dept_id=dept_id) if n.get("first_visit") == date_str}
+    loose = [s for s in students if not s.get("class_id") and
+             (s["id"] in nc_first or att.get(s["id"], {}).get("status") in PRESENT_STATUS)]
+    newcomer_present = len(loose)
+    # 교사
+    st_att = staff_attendance_on(dept_id, date_str)
+    staff_rows = []
+    for label, s in report_staff(dept_id):
+        r = st_att.get(s["id"])
+        staff_rows.append({"label": label, "name": s["name"],
+                           "mark": "○" if r and r["status"] == "출석" else ("-" if r else ""),
+                           "reason": (r or {}).get("reason", "")})
+    # 공유사항: 반 메모 + 새친구 + 추가 메모
+    cname = {c["id"]: short_class(c["name"]) for c in classes}
+    notes = []
+    for cid, n in sorted(class_notes_on(dept_id, date_str).items(),
+                         key=lambda x: [c["id"] for c in classes].index(x[0]) if x[0] in cname else 999):
+        for line in n["memo"].splitlines():
+            if line.strip():
+                notes.append(f"{cname.get(cid, '')}: {line.strip()}")
+    by_id = {s["id"]: s for s in students}
+    for sid in nc_first:
+        s = by_id.get(sid)
+        if s:
+            info = " ".join(x for x in [s.get("school", ""), s.get("grade", "")] if x)
+            notes.append(f"새친구: {s['name']}" + (f" – {info}" if info else ""))
+    notes += [l.strip() for l in (rep.get("notes") or "").splitlines() if l.strip()]
+    # 행사 및 계획
+    events = [f"{korean_md(p['date'])} {p['title']}" for p in upcoming_plans(dept_id, date_str)]
+    events += [l.strip().lstrip("-").strip() for l in (rep.get("events") or "").splitlines() if l.strip()]
+    # 헌금
+    offs = offerings_on(dept_id, date_str)
+    kinds = offering_kinds() + [k for k in offs if k not in offering_kinds()]
+    offering_rows = [{"kind": k, "count": to_int(offs[k]["count"]), "amount": to_int(offs[k]["amount"])}
+                     for k in kinds if k in offs]
+    staff_all = store.all("staff")
+    head = next((s["name"] for s in staff_all if s.get("role") == "head" and s.get("active") != "N"
+                 and (not s.get("dept_ids") or dept_id in s["dept_ids"].split(","))), "")
+    pastor = next((s["name"] for s in staff_all if s.get("role") == "admin" and s.get("active") != "N"), "")
+    return {
+        "date": date_str, "report": rep, "classes": class_rows, "staff": staff_rows,
+        "newcomer_present": newcomer_present,
+        "enrolled_total": sum(c["enrolled"] for c in class_rows),
+        "present_total": sum(c["present"] for c in class_rows) + newcomer_present,
+        "staff_total": len(staff_rows), "staff_present": sum(1 for s in staff_rows if s["mark"] == "○"),
+        "notes": notes, "events": events, "offerings": offering_rows,
+        "offering_total": sum(o["amount"] for o in offering_rows),
+        "head": head, "pastor": pastor,
+    }
