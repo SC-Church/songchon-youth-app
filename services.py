@@ -29,6 +29,11 @@ def parse_date(s):
         return None
 
 
+def digits(v):
+    """전화번호 등에서 숫자만 (교사 로그인 아이디로 사용)"""
+    return "".join(c for c in str(v or "") if c.isdigit())
+
+
 def to_int(v, default=0):
     try:
         return int(float(str(v).replace(",", "").strip()))

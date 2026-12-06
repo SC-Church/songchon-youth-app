@@ -10,3 +10,6 @@ token*.json
 *.xlsx
 *.xls
 *.csv
+.vercel
+.env*
+!.env.example

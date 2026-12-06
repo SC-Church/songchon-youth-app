@@ -54,6 +54,9 @@ DEMO_SEED = _bool("DEMO_SEED", DATA_BACKEND == "local")
 ADMIN_USERNAME = os.environ.get("ADMIN_USERNAME", "admin")
 ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD", "")
 
+# 교사 계정을 만들 때 비밀번호를 비워두면 쓰는 초기 비밀번호 (아이디를 비워두면 전화번호 숫자)
+INITIAL_PASSWORD = os.environ.get("INITIAL_PASSWORD", "1225")
+
 TIMEZONE = os.environ.get("TZ_NAME", "Asia/Seoul")
 SESSION_DAYS = int(os.environ.get("SESSION_DAYS", "14"))
 MAX_UPLOAD_MB = int(os.environ.get("MAX_UPLOAD_MB", "10"))

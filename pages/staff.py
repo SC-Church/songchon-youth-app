@@ -4,6 +4,7 @@ from dash import Input, Output, State, callback, html, no_update
 from dash.exceptions import PreventUpdate
 
 import auth
+import config
 import services as sv
 import ui
 from data import store
@@ -47,9 +48,9 @@ def layout(**_):
                                                                   inline=True), md=12),
                 ui.field("담당 반 (현재 부서)", dbc.Checklist(id="sf-classes", options=ui.opts(auth.visible_classes(u, dept)),
                                                           value=[], inline=True), md=12),
-                ui.field("로그인 아이디", dbc.Input(id="sf-username", autoComplete="off"), md=4, width=6),
-                ui.field("비밀번호 (새로 정할 때만)", dbc.Input(id="sf-password", type="password", autoComplete="new-password"),
-                         md=4, width=6),
+                ui.field("로그인 아이디 (비우면 전화번호)", dbc.Input(id="sf-username", autoComplete="off"), md=4, width=6),
+                ui.field(f"비밀번호 (새로 정할 때만 · 처음엔 {config.INITIAL_PASSWORD})",
+                         dbc.Input(id="sf-password", type="password", autoComplete="new-password"), md=4, width=6),
                 ui.field("메모", dbc.Input(id="sf-note"), md=4),
             ]),
             dbc.Button("저장", id="sf-save", color="primary", size="sm"), html.Div(id="sf-msg", className="mt-2"),
@@ -104,11 +105,12 @@ def save(n, sid, *vals):
     v = dict(zip(FIELDS + ["depts", "classes", "password"], vals))
     if not (v["name"] or "").strip():
         return ui.note("이름을 입력하세요.", "danger")
-    username = (v["username"] or "").strip()
-    if username and any(s.get("username") == username and s["id"] != sid for s in store.all("staff")):
-        return ui.note("이미 사용 중인 아이디입니다.", "danger")
-    dept = auth.current_dept_id(u)
     old = store.get("staff", sid) if sid else {}
+    # 아이디를 비워두면 전화번호 숫자를 아이디로 (다른 교사들과 같은 방식)
+    username = (v["username"] or "").strip() or sv.digits(v["phone"])
+    if username and any(s.get("username") == username and s["id"] != sid for s in store.all("staff")):
+        return ui.note(f"이미 사용 중인 아이디입니다: {username}", "danger")
+    dept = auth.current_dept_id(u)
     # 다른 부서 반 배정은 유지하고 현재 부서 반만 교체
     cur_classes = {c["id"] for c in store.find("classes", dept_id=dept)}
     keep = [c for c in (old.get("class_ids") or "").split(",") if c and c not in cur_classes]
@@ -124,12 +126,16 @@ def save(n, sid, *vals):
         if len(v["password"]) < 4:
             return ui.note("비밀번호는 4자 이상으로 정하세요.", "danger")
         data["password_hash"] = auth.hash_pw(v["password"])
+    login_msg = ""
     if username and not v["password"] and not old.get("password_hash"):
-        return ui.note("로그인 아이디를 만들려면 비밀번호도 입력하세요.", "danger")
+        data["password_hash"] = auth.hash_pw(config.INITIAL_PASSWORD)
+        login_msg = f" 로그인: 아이디 {username} / 처음 비밀번호 {config.INITIAL_PASSWORD}"
+    elif not username:
+        login_msg = " (전화번호나 아이디가 없어 아직 로그인할 수 없습니다)"
     if sid:
         store.update("staff", sid, data)
         sv.audit(u, "교사수정", "staff", sid, data["name"] + (" (비밀번호 변경)" if v["password"] else ""))
-        return ui.note(f"{data['name']} 정보를 저장했습니다.")
+        return ui.note(f"{data['name']} 정보를 저장했습니다." + login_msg, duration=15000 if login_msg else 4000)
     s = store.insert("staff", data)
     sv.audit(u, "교사등록", "staff", s["id"], data["name"])
-    return ui.note(f"{data['name']}님을 등록했습니다.")
+    return ui.note(f"{data['name']}님을 등록했습니다." + login_msg, duration=15000 if login_msg else 4000)
