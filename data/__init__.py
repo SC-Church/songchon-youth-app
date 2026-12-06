@@ -14,7 +14,12 @@ def get_store():
     if _store is None:
         with _lock:
             if _store is None:
-                if config.DATA_BACKEND == "gsheets":
+                if config.DATA_BACKEND == "supabase":
+                    from .supabase_store import SupabaseStore
+                    _store = SupabaseStore(config.SUPABASE_DB_URL, config.SUPABASE_URL,
+                                           config.SUPABASE_SERVICE_KEY, config.SUPABASE_BUCKET)
+                    log.info("Supabase 저장소 사용")
+                elif config.DATA_BACKEND == "gsheets":
                     from .gsheets_store import GSheetStore
                     _store = GSheetStore(config.GOOGLE_SHEET_ID, config.GOOGLE_DRIVE_FOLDER_ID)
                     log.info("구글 시트 저장소 사용")

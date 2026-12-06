@@ -1,12 +1,11 @@
+# 앱 실행 (Vercel 이 이 파일로 설치합니다)
 dash>=2.17,<5
 dash-bootstrap-components>=1.6,<3
 flask>=3.0
-gunicorn>=22.0
 pandas>=2.0
 openpyxl>=3.1
-gspread>=6.0,<7
-google-auth>=2.29
-google-api-python-client>=2.120
 Pillow>=10.0
 tzdata
 python-dotenv>=1.0
+psycopg[binary]>=3.2
+requests>=2.31

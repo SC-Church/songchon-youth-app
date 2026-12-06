@@ -18,9 +18,18 @@ def _bool(name, default=False):
 APP_TITLE = os.environ.get("APP_TITLE", "교회학교 출석·학생관리")
 SECRET_KEY = os.environ.get("SECRET_KEY", "change-this-secret-key-in-production")
 
-# 데이터 저장 방식: "gsheets" 또는 "local". 비워두면 GOOGLE_SHEET_ID 유무로 자동 결정
+# Supabase (운영): 데이터는 Postgres, 파일은 Storage
+SUPABASE_URL = os.environ.get("SUPABASE_URL", "").strip()
+SUPABASE_SERVICE_KEY = os.environ.get("SUPABASE_SERVICE_KEY", "").strip()   # secret(service_role) 키
+SUPABASE_DB_URL = os.environ.get("SUPABASE_DB_URL", "").strip()             # Postgres 접속 문자열
+SUPABASE_BUCKET = os.environ.get("SUPABASE_BUCKET", "files").strip()
+
+# 데이터 저장 방식: "supabase", "gsheets" 또는 "local".
+# 비워두면 SUPABASE_DB_URL → GOOGLE_SHEET_ID 순서로 있는 것을 사용하고, 둘 다 없으면 local
 GOOGLE_SHEET_ID = os.environ.get("GOOGLE_SHEET_ID", "").strip()
-DATA_BACKEND = os.environ.get("DATA_BACKEND", "gsheets" if GOOGLE_SHEET_ID else "local").strip()
+DATA_BACKEND = os.environ.get(
+    "DATA_BACKEND",
+    "supabase" if SUPABASE_DB_URL else "gsheets" if GOOGLE_SHEET_ID else "local").strip()
 
 # 구글 드라이브 루트 폴더 (사진/영수증/자료 업로드 위치)
 GOOGLE_DRIVE_FOLDER_ID = os.environ.get("GOOGLE_DRIVE_FOLDER_ID", "").strip()

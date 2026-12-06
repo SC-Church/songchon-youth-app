@@ -57,6 +57,10 @@ class BaseStore:
     def delete_file(self, file_id):
         pass
 
+    def file_url(self, file_id, download=False):
+        """파일을 직접 내려받을 수 있는 짧은 URL (없으면 None → 앱이 read_file 로 직접 전송)"""
+        return None
+
     # ---------- 공통 ----------
     def _ensure(self):
         with self._lock:

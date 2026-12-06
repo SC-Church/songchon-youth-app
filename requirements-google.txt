@@ -1,0 +1,6 @@
+# 구글 시트 저장소(DATA_BACKEND=gsheets)와 tools/*google*.py 용. Vercel 배포에는 넣지 않습니다(용량).
+-r requirements.txt
+gspread>=6.0,<7
+google-auth>=2.29
+google-api-python-client>=2.120
+gunicorn>=22.0

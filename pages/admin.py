@@ -39,7 +39,7 @@ def layout(**_):
     if not auth.has(u, "admin"):
         return ui.denied()
     import config
-    backend = "구글 시트" if config.DATA_BACKEND == "gsheets" else "로컬(체험용)"
+    backend = {"supabase": "Supabase", "gsheets": "구글 시트"}.get(config.DATA_BACKEND, "로컬(체험용)")
     items = [
         html.Div(id="ad-msg"),
         _card("알림·관리 기준",
@@ -57,8 +57,8 @@ def layout(**_):
               html.Div(id="im-msg", className="mt-2")),
         _card("백업·데이터",
               html.Div(f"저장 방식: {backend}", className="small mb-2"),
-              dbc.Button("전체 데이터 엑셀 백업 (드라이브 07_백업에도 저장)", id="bk-export", size="sm", color="outline-success", className="me-2 mb-2"),
-              dbc.Button("구글 시트 다시 읽기", id="bk-refresh", size="sm", color="outline-secondary", className="mb-2"),
+              dbc.Button("전체 데이터 엑셀 백업 (저장소 백업 폴더에도 보관)", id="bk-export", size="sm", color="outline-success", className="me-2 mb-2"),
+              dbc.Button("데이터 다시 읽기", id="bk-refresh", size="sm", color="outline-secondary", className="mb-2"),
               html.Div("시트를 직접 고친 뒤에는 '다시 읽기'를 누르면 바로 반영됩니다.", className="small text-muted")),
         _card("개인정보 파기",
               html.Div(f"졸업·이동 처리 후 보관기간({store.setting('retention_years')}년)이 지난 학생의 연락처·주소·사진 등을 지웁니다 "
@@ -159,7 +159,7 @@ def backup(n):
                 rows = [{**r, "password_hash": ""} for r in rows]
             pd.DataFrame(rows, columns=cols).to_excel(xw, sheet_name=t[:31], index=False)
     name = f"청소년부_백업_{now_str().replace(':', '').replace(' ', '_')}.xlsx"
-    try:  # 구글 드라이브 '07_백업' 폴더에도 보관
+    try:  # 저장소 백업 폴더(드라이브 07_백업 / Supabase backup/)에도 보관
         store.save_file(buf.getvalue(), name,
                         "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "backup")
     except Exception:

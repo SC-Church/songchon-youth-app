@@ -1,8 +1,9 @@
 # 교회학교 출석·학생관리 웹앱
 
 휴대폰 브라우저에서 바로 쓰는 교회학교(청소년부·어린이부·청년부 등) 출석·학생관리 웹앱입니다.
-Python **Dash** + **dash-bootstrap-components**로 만들었고, 데이터는 **구글 스프레드시트**에,
-사진·영수증·자료 파일은 **구글 드라이브 폴더**에 저장합니다. 서버는 **Render 무료 플랜**을 기준으로 설명합니다.
+Python **Dash** + **dash-bootstrap-components**로 만들었고, 데이터는 **Supabase**(Postgres)에,
+사진·영수증·자료 파일은 **Supabase Storage**(비공개 버킷)에 저장합니다. 서버는 **Vercel**에서 운영합니다.
+(구글 시트·드라이브에 저장하는 방식도 그대로 쓸 수 있습니다 → 3-B)
 
 ---
 
@@ -74,7 +75,35 @@ python app.py
 
 ---
 
-## 3. 구글 시트·드라이브 준비
+## 3. Supabase 준비 (운영 데이터)
+
+1. https://supabase.com/dashboard/new 에서 프로젝트를 만듭니다. **Region은 `Northeast Asia (Seoul)`**,
+   DB 비밀번호는 영문·숫자로 정하고 따로 보관합니다.
+2. `.env.example` 을 `.env` 로 복사하고 세 값을 채웁니다.
+
+   | 변수 | 찾는 곳 |
+   |---|---|
+   | `SUPABASE_URL` | `https://<프로젝트 ID>.supabase.co` (대시보드 주소의 `project/` 뒤 20자리) |
+   | `SUPABASE_SERVICE_KEY` | Project Settings → **API Keys** → secret 키 (`sb_secret_…`). `anon`/publishable 키가 아닙니다 |
+   | `SUPABASE_DB_URL` | 화면 위 **Connect** → **Transaction pooler** 주소 (`…pooler.supabase.com:6543/postgres`), `[YOUR-PASSWORD]` 를 DB 비밀번호로 |
+
+3. 한 번만 실행합니다.
+   ```bash
+   python tools/setup_supabase.py --migrate     # 표·버킷 생성, 연결 점검, local_data 의 데이터 옮기기
+   # 구글 시트에서 옮길 때: --from gsheets / 다른 Supabase 프로젝트에서 옮길 때: --from supabase (.env 의 SOURCE_SUPABASE_*)
+   ```
+   - 표는 `app` 스키마에 만들어집니다. 이 스키마는 Supabase 공개 API로 노출되지 않고 RLS 도 켜져 있어서,
+     서버(secret 키·DB 비밀번호)만 읽고 쓸 수 있습니다. 대시보드 **Table Editor** 에서 스키마를 `app` 으로 바꾸면 볼 수 있습니다.
+   - 파일은 비공개 버킷 `files` 의 `photo/ receipt/ document/ sermon/ backup/ etc/` 폴더에 저장됩니다.
+     앱이 권한을 확인한 뒤 1시간짜리 서명 주소로만 열어줍니다.
+   - `data/schema.py` 에 컬럼을 추가하면 앱 시작 시 표에 자동으로 추가됩니다.
+4. `python app.py` 로 실행하면 이제 Supabase 에 저장됩니다.
+
+---
+
+## 3-B. (선택) 구글 시트·드라이브 모드
+
+`pip install -r requirements-google.txt` 로 구글 라이브러리를 설치하고, `.env` 에서 `SUPABASE_DB_URL` 을 비운 뒤 아래 값을 넣으면 됩니다.
 
 ### 3-1. 드라이브 폴더 (정보별 하위 폴더 자동 생성)
 1. 구글 드라이브 폴더 주소에서 ID를 복사합니다: `https://drive.google.com/drive/folders/`**`여기가_GOOGLE_DRIVE_FOLDER_ID`**
@@ -95,7 +124,7 @@ python app.py
      | `07_백업` | 설정 → '전체 데이터 엑셀 백업'을 누를 때마다 저장되는 엑셀 |
      | `99_기타` | 그 밖의 파일 |
    - `01_데이터` 폴더에 스프레드시트를 만들고, 지금 PC에 있는 청소년부 학생·교사·반 정보를 옮깁니다.
-   - 마지막에 나오는 `GOOGLE_SHEET_ID` 값을 Render 환경변수에 넣습니다.
+   - 마지막에 나오는 `GOOGLE_SHEET_ID` 값을 환경변수에 넣습니다.
 
 앱이 시작될 때도 하위 폴더와 시트 탭이 없으면 자동으로 만듭니다.
 
@@ -140,40 +169,33 @@ python app.py         # 이제 구글 시트에 저장됩니다
 
 ---
 
-## 4. Render 무료 서버에 올리기
+## 4. Vercel 에 올리기
 
-1. **GitHub** 에 비공개(Private) 저장소를 만들고 이 폴더 전체를 올립니다.
-   (`.env`, `client_secret.json`, `local_data/` 는 `.gitignore` 로 제외되어 있습니다. 절대 올리지 마세요.)
-2. https://render.com 가입 → **New + → Web Service** → GitHub 저장소 연결
-3. 설정
-   - Runtime: **Python 3**
-   - Build Command: `pip install -r requirements.txt`
-   - Start Command: `gunicorn app:server --workers 1 --threads 4 --timeout 120 --bind 0.0.0.0:$PORT`
-   - Instance Type: **Free**
-   - Region: Singapore (한국에서 가장 가까움)
-   - (저장소에 있는 `render.yaml` 을 쓰면 **New + → Blueprint** 로 위 설정이 자동 입력됩니다)
-4. **Environment** 에 환경변수 입력
+이 폴더에는 Vercel 설정이 들어 있습니다: `vercel.json`(서버 리전 서울 `icn1`), `.python-version`(3.12),
+`.vercelignore`(개인정보 원본·`local_data`·`.env`·엑셀을 업로드에서 제외). Vercel 은 `app.py` 의 `app`(Flask 서버)을 실행합니다.
+
+1. 처음 한 번: `npx vercel login` → `npx vercel link --project songchon-youth-app --scope luke-choi`
+2. 환경변수 (Production·Preview 모두):
 
 | 변수 | 값 |
 |---|---|
-| `SECRET_KEY` | 아무도 모르는 긴 문자열 (예: 40자 무작위) |
-| `DATA_BACKEND` | `gsheets` |
-| `GOOGLE_SHEET_ID` | 3-1에서 복사한 시트 ID |
-| `GOOGLE_DRIVE_FOLDER_ID` | 3-1에서 복사한 폴더 ID |
-| `GOOGLE_OAUTH_CLIENT_ID` / `_SECRET` / `_REFRESH_TOKEN` | 방법 A의 값 3개 |
-| (또는) `GOOGLE_SERVICE_ACCOUNT_JSON` | 방법 B의 JSON 내용 |
-| `ADMIN_USERNAME` / `ADMIN_PASSWORD` | 시트에 전도사(관리자) 계정이 하나도 없을 때만 쓰이는 비상용 관리자 계정 |
-| `PYTHON_VERSION` | `3.12.7` (권장) |
+| `DATA_BACKEND` | `supabase` |
+| `SUPABASE_URL` / `SUPABASE_SERVICE_KEY` / `SUPABASE_DB_URL` | 3번의 값 (키·접속 문자열은 Sensitive 로) |
+| `SECRET_KEY` | 아무도 모르는 긴 문자열 (바꾸면 모두 다시 로그인) |
+| `MAX_UPLOAD_MB` | `3` (Vercel 은 요청 본문이 4.5MB 로 제한됨) |
 | `APP_TITLE` | (선택) 예: `OO교회 청소년부` |
+| `ADMIN_USERNAME` / `ADMIN_PASSWORD` | (선택) 관리자 계정이 하나도 없을 때만 쓰이는 비상용 계정 |
 
-5. **Deploy** → 완료되면 `https://앱이름.onrender.com` 주소가 생깁니다.
-6. 첫 로그인 후 바로 할 일: **내 정보에서 비밀번호 변경 → 부서·반 만들기 → 교사 계정 만들기(담당 반 지정) → 학생 등록(엑셀 일괄 등록 가능)**
+3. 배포: `npx vercel deploy --prod` → https://songchon-youth-app.vercel.app
+   (Vercel 프로젝트가 GitHub `main` 에 연결되어 있으면 `main` 에 push 할 때도 자동 배포됩니다.)
+4. 첫 로그인 후 바로 할 일: **내 정보에서 비밀번호 변경 → 부서·반 만들기 → 교사 계정 만들기(담당 반 지정) → 학생 등록(엑셀 일괄 등록 가능)**
 
-### Render 무료 플랜 주의사항
-- 15분 동안 아무도 접속하지 않으면 서버가 **잠듭니다**. 다음 첫 접속은 **30초~1분** 정도 걸립니다. 주일 아침에는 출석 전에 한 번 미리 열어두세요.
-  (원하면 UptimeRobot 같은 무료 서비스로 `/healthz` 를 10분마다 호출해 깨워둘 수 있습니다.)
-- 서버 디스크는 재시작마다 **초기화**됩니다. 그래서 모든 데이터는 구글 시트·드라이브에만 저장하도록 만들었습니다. **Render에서는 절대 `local` 모드로 운영하지 마세요.**
-- 무료 플랜 메모리(512MB) 때문에 `--workers 1` 로 실행합니다. 교회학교 규모(교사 수십 명 동시 사용)에는 충분합니다.
+### Vercel 주의사항
+- 서버는 요청이 있을 때만 뜨는 서버리스 방식이라, 한동안 접속이 없으면 첫 접속이 몇 초 걸릴 수 있습니다.
+- 서버 디스크에는 아무것도 남지 않습니다. **운영에서 `local` 모드는 쓰지 마세요.** 모든 데이터는 Supabase 에 저장됩니다.
+- 서버가 여러 개 떠도 요청마다 데이터 버전을 확인해서, 다른 서버에서 바꾼 내용도 바로 보입니다.
+- 업로드는 파일당 3MB 까지입니다. 휴대폰 원본 사진이 더 크면 줄여서 올려주세요.
+- 로그인 5회 실패 잠금은 서버마다 따로 셉니다.
 
 ### 휴대폰 홈 화면에 앱처럼 추가
 - 아이폰(사파리): 공유 버튼 → **홈 화면에 추가**
@@ -182,19 +204,19 @@ python app.py         # 이제 구글 시트에 저장됩니다
 ---
 
 ## 5. 운영 팁
-- **구글 시트를 직접 고쳐도 됩니다.** 단, 첫 줄(제목)과 `id` 열은 고치거나 지우지 마세요. 직접 고친 내용은 최대 60초(`CACHE_TTL`) 뒤에 앱에 반영되며, 설정 → "구글 시트 다시 읽기"를 누르면 즉시 반영됩니다.
-- 구글 시트의 **버전 기록**(파일 → 버전 기록)으로 실수를 되돌릴 수 있습니다. 설정 → **전체 데이터 엑셀 백업**도 학기마다 받아두세요.
+- **Supabase Table Editor(`app` 스키마)에서 직접 고쳐도 됩니다.** `id` 열은 고치지 마세요. 모든 값은 글자(text)로 저장됩니다. 고친 내용은 다음 화면 이동 때 바로 반영됩니다.
+- Supabase 무료 플랜은 자동 백업 복원이 제한적입니다. 설정 → **전체 데이터 엑셀 백업**을 학기마다 받아두세요 (Storage `backup/` 에도 보관됩니다).
+- Supabase 무료 프로젝트는 **1주일 동안 접속이 없으면 일시정지**됩니다. 방학 중에도 가끔 접속하거나, 정지되면 대시보드에서 Restore 하세요.
 - 사역을 그만둔 교사는 교사 화면에서 **'중지'** 로 바꾸면 즉시 로그인이 막힙니다.
 - 학년이 바뀌는 연초: 부서·반 → **연간 일괄 진급**. 보통 과거 출석 기록은 옮기지 않습니다(작년 통계는 작년 반 기준으로 유지).
 - 반을 학기 중에 합치거나 나눌 때는 "과거 출석 기록도 옮기기"를 체크하면 반별 통계가 새 반 기준으로 함께 바뀝니다.
-- 구글 시트 API 한도(분당 약 60회 쓰기)는 일반적인 교회학교 사용량에서는 문제되지 않습니다. 출석 저장은 반 단위로 한 번에 기록합니다.
 
 ### 개인정보 체크리스트 (미성년자 정보)
 - 만 14세 미만은 **법정대리인(보호자) 동의**가 필요합니다. 종이 동의서를 받은 뒤 학생 정보의 동의 항목에 체크하고 동의일을 적으세요.
 - 사진 동의가 없는 학생 사진은 올리지 마세요.
 - 접근 기록(설정 화면)에서 누가 어떤 학생 정보를 열람·수정했는지 확인할 수 있습니다.
 - 졸업·이동 처리 후 보관기간(기본 3년)이 지나면 설정 → **개인정보 파기**를 실행하세요.
-- 구글 계정에는 **2단계 인증**을 꼭 켜세요.
+- Supabase·Vercel·구글 계정에는 **2단계 인증**을 꼭 켜세요.
 
 ---
 
@@ -211,21 +233,20 @@ church_app/
 ├─ data/
 │  ├─ schema.py        # 테이블(시트 탭)과 컬럼 정의, 기본 설정값
 │  ├─ base.py          # 저장소 공통 인터페이스 (캐시 포함)
+│  ├─ supabase_store.py # Supabase(Postgres + Storage) 저장소 — 운영
 │  ├─ gsheets_store.py # 구글 시트 + 드라이브 저장소
 │  └─ local_store.py   # 로컬(체험용) 저장소
 ├─ pages/              # 화면별 코드 (홈, 출석, 학생, 학생상세, 결석·심방, 새친구, 통계, 부서·반, 교사, 임원·예배팀, 계획·자료, 예산, 설정, 내 정보)
 ├─ assets/             # 스타일, 아이콘, 부트스트랩(오프라인 포함)
-├─ tools/              # OAuth 토큰 발급, 구글 연결 점검
-├─ requirements.txt  render.yaml  .env.example
+├─ tools/              # Supabase 설정·데이터 이전, OAuth 토큰 발급, 구글 연결 점검
+├─ requirements.txt (Vercel)  requirements-google.txt  vercel.json  .vercelignore  .env.example
 ```
 
-### 나중에 DB를 바꾸려면
+### 저장 방식 고르기
 모든 화면은 `data/base.py` 의 `BaseStore` 인터페이스(`all/get/find/insert/update/delete/save_file/read_file`)만 사용합니다.
-PostgreSQL·Supabase·Firebase 등으로 옮길 때는 `BaseStore` 를 상속한 새 저장소 파일 하나만 만들고 `data/__init__.py` 에서 선택하면 됩니다.
-기존 데이터는 설정 → 전체 백업 엑셀로 옮길 수 있습니다.
+`DATA_BACKEND` 를 비워두면 `SUPABASE_DB_URL` → `GOOGLE_SHEET_ID` 순서로 있는 것을 쓰고, 둘 다 없으면 `local`(체험용)입니다.
 
 ## 7. 다음에 연결하면 좋은 것 (별도 요청 시)
 - 카카오 알림톡/문자 발송 (결석 알림을 담당교사·학부모에게 자동 전송, 공지 발송)
 - 행사·수련회 참가 신청과 회비 관리
-- 전용 DB(Supabase 등)로 이전, 유료 서버(잠들지 않음)로 이전
 - 학부모용 조회 화면, 온라인 동의서 서명

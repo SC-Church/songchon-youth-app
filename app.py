@@ -1,6 +1,6 @@
 """교회학교 출석·학생관리 웹앱 (Dash).
 
-실행: python app.py  (로컬)  /  gunicorn app:server  (Render)
+실행: python app.py  (로컬)  /  Vercel 은 이 파일의 `app`(= Flask server)을 사용
 """
 import logging
 import time
@@ -30,7 +30,7 @@ from data import store  # noqa: E402
 
 bootstrap.init()
 
-app = dash.Dash(
+dash_app = dash.Dash(
     __name__,
     server=server,
     use_pages=True,
@@ -44,7 +44,7 @@ app = dash.Dash(
         {"name": "apple-mobile-web-app-capable", "content": "yes"},
     ],
 )
-app.index_string = app.index_string.replace(
+dash_app.index_string = dash_app.index_string.replace(
     "{%favicon%}", '<link rel="manifest" href="/assets/manifest.json">'
                    '<link rel="icon" type="image/png" href="/assets/favicon.png">'
                    '<link rel="apple-touch-icon" href="/assets/icon-192.png">')
@@ -164,6 +164,11 @@ def get_file(file_id):
     u = auth.current_user()
     if not bootstrap.file_allowed(u, file_id):
         return flask.Response("권한이 없습니다", status=403)
+    url = store.file_url(file_id, download=bool(flask.request.args.get("download")))
+    if url:  # Supabase: 권한 확인 뒤 짧은 서명 URL 로 넘김 (Vercel 응답 크기 제한 회피)
+        resp = flask.redirect(url, code=302)
+        resp.headers["Cache-Control"] = "private, max-age=1800"
+        return resp
     item = store.read_file(file_id)
     if not item:
         return flask.Response("파일 없음", status=404)
@@ -248,21 +253,24 @@ def serve_layout():
                      dbc.Container(dash.page_container, fluid="lg"), bottom])
 
 
-app.layout = serve_layout
+dash_app.layout = serve_layout
 
 
-@app.callback(Output("nav-collapse", "is_open"), Input("nav-toggle", "n_clicks"),
+@dash_app.callback(Output("nav-collapse", "is_open"), Input("nav-toggle", "n_clicks"),
               State("nav-collapse", "is_open"), prevent_initial_call=True)
 def toggle_nav(n, is_open):
     return not is_open
 
 
-@app.callback(Output("nav-collapse", "is_open", allow_duplicate=True), Input("url", "pathname"),
+@dash_app.callback(Output("nav-collapse", "is_open", allow_duplicate=True), Input("url", "pathname"),
               prevent_initial_call=True)
 def close_nav(_):
     return False
 
 
+# Vercel 은 이 파일의 `app` 변수를 WSGI 앱으로 실행합니다 (Dash 객체가 아닌 Flask 서버)
+app = server
+
 if __name__ == "__main__":
     import os
-    app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 8050)), debug=os.environ.get("DEBUG") == "1")
+    dash_app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 8050)), debug=os.environ.get("DEBUG") == "1")

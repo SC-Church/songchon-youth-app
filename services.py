@@ -72,7 +72,7 @@ def decode_upload(contents):
 
 
 def shrink_image(content, max_side=1280, quality=82):
-    """사진 용량 줄이기 (구글 드라이브 저장공간 절약)"""
+    """사진 용량 줄이기 (저장공간 절약)"""
     try:
         from PIL import Image, ImageOps
         img = Image.open(io.BytesIO(content))
