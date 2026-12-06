@@ -98,7 +98,7 @@ input{{font-size:16px!important}} .form-control:focus{{border-color:var(--gold);
 <img class="logo" src="/assets/logo.png" alt="송촌장로교회">
 <h5 class="text-center mb-0">청소년부</h5><div class="rule"></div>
 <p class="slogan">우리는 믿음의 다음세대<br><b>청소년부 화이팅!</b></p>
-<p class="verse">너는 청년의 때에 너의 창조주를 기억하라<br><small>전도서 12:1</small></p>{msg}
+<p class="verse">너는 마음을 다하여 여호와를 신뢰하고 네 명철을 의지하지 말라<br>너는 범사에 그를 인정하라 그리하면 네 길을 지도하시리라<br><small>잠언 3:5-6</small></p>{msg}
 <form method="post"><input type="hidden" name="next" value="{next}">
 <div class="mb-3"><label class="form-label small">아이디</label><input class="form-control" name="username" autocomplete="username" required autofocus></div>
 <div class="mb-3"><label class="form-label small">비밀번호</label><input class="form-control" type="password" name="password" autocomplete="current-password" required></div>

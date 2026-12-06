@@ -93,6 +93,6 @@ def layout(**_):
         html.Div(auth.ROLES.get(u["role"], ""), className="role"),
         html.H2(f"안녕하세요, {u['name']}님"),
         html.Div(sv.today().strftime("%Y년 %m월 %d일"), className="small", style={"opacity": .85}),
-        html.Div(["너는 청년의 때에 너의 창조주를 기억하라", html.Small("전도서 12:1")], className="verse"),
+        html.Div(["너는 마음을 다하여 여호와를 신뢰하고 네 명철을 의지하지 말라", html.Br(), "너는 범사에 그를 인정하라 그리하면 네 길을 지도하시리라", html.Small("잠언 3:5-6")], className="verse"),
     ], className="hero-inner"), className="hero")
     return html.Div([hero, *children], className="page")
