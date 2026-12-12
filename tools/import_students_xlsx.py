@@ -1,8 +1,9 @@
-"""교적부 엑셀(xlsx)로 청소년부 학생 정보를 새로 입력합니다.
+"""교적부 엑셀(xlsx)로 청소년부 한 학년도의 학생 정보를 새로 입력합니다.
 
-기존 학생과 학생에 딸린 기록(출석, 심방, 새친구, 반 이동 이력, 그룹 멤버, 사진)은 모두 삭제합니다.
+그 학년도의 기존 학생과 학생에 딸린 기록(출석, 심방, 새친구, 반 이동 이력, 그룹 멤버, 사진)은 삭제합니다.
+다른 학년도 학생은 건드리지 않습니다.
 
-    python tools/import_students_xlsx.py "청소년부_2027/2027년 송촌장로교회 청소년부 교적부.xlsx"
+    python tools/import_students_xlsx.py 2027 "부서/청소년부/2027/2027년 송촌장로교회 청소년부 교적부.xlsx"
 """
 import datetime as dt
 import os
@@ -72,7 +73,7 @@ def class_name(grade, gender, suffix):
     return f"{grade} {'남자' if gender == '남' else '여자'}{suffix}반"
 
 
-def main(path):
+def main(year, path):
     wb = openpyxl.load_workbook(path, data_only=True)
     ws = wb.worksheets[0]
     rows = [r for r in ws.iter_rows(min_row=2, values_only=True) if s(r[4])]
@@ -85,7 +86,7 @@ def main(path):
     # ---- 반 정리: 기존 반은 이름을 맞춰 재사용(교사 배정 유지), 없는 반은 추가 ----
     labels = sorted({label_of(r) for r in rows},
                     key=lambda l: (GRADES.index(class_key(l)[0]), class_key(l)[1] != "남", class_key(l)[2]))
-    classes = [c for c in store.all("classes") if c["dept_id"] == dept_id]
+    classes = [c for c in store.all("classes") if c["dept_id"] == dept_id and c.get("year") == year]
     by_gg = {}
     for c in classes:
         by_gg.setdefault((c["grade"], c["gender"]), []).append(c)
@@ -104,7 +105,7 @@ def main(path):
             cid = new_id()
             label_to_cid[label] = cid
             new_classes.append({"id": cid, "dept_id": dept_id, "name": name, "grade": grade,
-                                "gender": gender, "active": "Y"})
+                                "gender": gender, "active": "Y", "year": year})
     # 정렬 순서: 학년 → 남/여 → A/B (사용하지 않는 반도 학년 위치 유지)
     def sort_key(c):
         name = c["name"]
@@ -118,10 +119,11 @@ def main(path):
     all_ids = [c["id"] for c in sorted(all_classes.values(), key=sort_key)]
 
     # ---- 기존 학생 및 딸린 기록 삭제 ----
-    students = store.all("students")
+    students = [st for st in store.all("students") if st.get("dept_id") == dept_id and st.get("year") == year]
     sids = {st["id"] for st in students}
+    shared = {st.get("photo_file_id") for st in store.all("students") if st["id"] not in sids}
     for st in students:
-        if st.get("photo_file_id"):
+        if st.get("photo_file_id") and st["photo_file_id"] not in shared:
             try:
                 store.delete_file(st["photo_file_id"])
             except Exception as e:  # 사진 삭제 실패는 무시
@@ -157,7 +159,7 @@ def main(path):
         if re.sub(r"(부|모)\s*:", "", church).strip():
             notes.append(f"부모님 송촌교회: {church}")
         new_rows.append({
-            "dept_id": dept_id, "class_id": label_to_cid[label], "name": s(r[4]),
+            "dept_id": dept_id, "year": year, "class_id": label_to_cid[label], "name": s(r[4]),
             "gender": gender, "birth": birth, "phone": s(r[7]), "school": s(r[3]),
             "grade": grade, "father_name": fn, "father_phone": fp,
             "mother_name": mn, "mother_phone": mp,
@@ -172,6 +174,6 @@ def main(path):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2:
+    if len(sys.argv) != 3 or not sys.argv[1].isdigit():
         sys.exit(__doc__)
-    main(sys.argv[1])
+    main(sys.argv[1], sys.argv[2])

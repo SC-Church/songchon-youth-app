@@ -18,10 +18,8 @@ TEXT_FIELDS = [("name", "이름 *"), ("phone", "학생 전화번호"), ("school"
 
 
 def _class_options(u, dept, s):
-    if auth.is_full(u):
-        classes = auth.visible_classes(u, dept)
-    else:
-        classes = [c for c in auth.visible_classes(u, dept)]
+    # 학생이 속한 학년도의 반만 (다른 학년도 학생을 열어도 그 학년도 반으로)
+    classes = auth.visible_classes(u, (s or {}).get("dept_id") or dept, year=(s or {}).get("year") or None)
     opts = ui.opts(classes, empty="(반 미배정)")
     if s and s.get("class_id") and s["class_id"] not in {c["id"] for c in classes}:
         c = store.get("classes", s["class_id"])
@@ -40,7 +38,7 @@ def layout(sid=None, **_):
         if not auth.has(u, "students_edit"):
             return ui.denied()
         s = {"status": "재적", "dept_id": dept, "registered_at": sv.today().isoformat()}
-        mine = list(auth.my_class_ids(u))
+        mine = [c["id"] for c in auth.visible_classes(u, dept)]
         if not auth.is_full(u) and mine:
             s["class_id"] = mine[0]
     else:
@@ -103,8 +101,15 @@ def layout(sid=None, **_):
         tabs += [dbc.Tab(_attendance_tab(s), label="출석", tab_id="att"),
                  dbc.Tab(_visit_tab(u, s), label="심방", tab_id="visit"),
                  dbc.Tab(_history_tab(s), label="반 이력", tab_id="hist")]
-    title = "새 학생 등록" if new else s["name"]
-    return ui.page(title, dcc.Store(id="sd-id", data=sid), dcc.Store(id="sd-photo-id", data=s.get("photo_file_id", "")),
+    title = f"새 학생 등록 ({auth.current_year()}학년도)" if new else s["name"]
+    years = None
+    if not new:
+        cn = sv.class_name_map()
+        other = [(y, r) for y, r in sv.linked_students(s) if auth.can_view_student(u, r)]
+        years = html.Div([ui.badge(f"{s.get('year', '')}학년도 · {cn.get(s.get('class_id'), '반 미배정')}", "primary")] +
+                         [html.A(ui.badge(f"{y}학년도 · {cn.get(r.get('class_id'), '반 미배정')}", "light", "text-dark border"),
+                                 href=f"/students/{r['id']}") for y, r in other], className="mb-2")
+    return ui.page(title, years, dcc.Store(id="sd-id", data=sid), dcc.Store(id="sd-photo-id", data=s.get("photo_file_id", "")),
                    dcc.Location(id="sd-loc", refresh=True),
                    dbc.Tabs(tabs, active_tab="info", className="mb-3"),
                    actions=[dbc.Button("목록", href="/students", color="light", size="sm")])
@@ -181,8 +186,7 @@ def upload_photo(contents, filename, sid):
     if sid != "new":
         old = store.get("students", sid).get("photo_file_id")
         store.update("students", sid, {"photo_file_id": fid})
-        if old:
-            store.delete_file(old)
+        sv.delete_photo_if_unused(old)
         sv.audit(u, "사진변경", "students", sid)
     return f"/file/{fid}", fid, ui.note("사진을 올렸습니다." + (" 저장 버튼을 눌러 등록을 마치세요." if sid == "new" else ""))
 
@@ -214,7 +218,7 @@ def save(n, sid, photo, *vals):
             return ui.denied(), no_update
         if not auth.is_full(u) and new_class not in auth.my_class_ids(u):
             return ui.note("담당 반 학생만 등록할 수 있습니다.", "danger"), no_update
-        data.update({"dept_id": dept, "class_id": new_class, "photo_file_id": photo or ""})
+        data.update({"dept_id": dept, "year": auth.current_year(), "class_id": new_class, "photo_file_id": photo or ""})
         row = store.insert("students", data)
         sv.audit(u, "학생등록", "students", row["id"], row["name"])
         return no_update, f"/students/{row['id']}"
@@ -245,9 +249,8 @@ def delete(n, sid):
     store.delete_many("visits", [r["id"] for r in store.find("visits", student_id=sid)])
     store.delete_many("newcomers", [r["id"] for r in store.find("newcomers", student_id=sid)])
     store.delete_many("group_members", [r["id"] for r in store.find("group_members", student_id=sid)])
-    if s.get("photo_file_id"):
-        store.delete_file(s["photo_file_id"])
     store.delete("students", sid)
+    sv.delete_photo_if_unused(s.get("photo_file_id"))
     sv.audit(u, "학생삭제", "students", sid, s["name"])
     return "/students"
 

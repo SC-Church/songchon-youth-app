@@ -67,8 +67,8 @@ python app.py
 - 아이디: 교사 명단에 등록된 휴대폰 번호 (숫자만, 예: `01012345678`)
 - 초기 비밀번호: `1225` — 처음 로그인한 뒤 '내 정보'에서 바꿔주세요.
 
-교사 명단은 `python tools/import_staff_xlsx.py "청소년부_2027/2027년 청소년부 교사.xlsx"`,
-학생 명단은 `python tools/import_students_xlsx.py "청소년부_2027/2027년 송촌장로교회 청소년부 교적부.xlsx"` 로 입력합니다.
+교사 명단은 `python tools/import_staff_xlsx.py 2027 "부서/청소년부/2027/2027년 청소년부 교사.xlsx"`,
+학생 명단은 `python tools/import_students_xlsx.py 2027 "부서/청소년부/2027/2027년 송촌장로교회 청소년부 교적부.xlsx"` 로 입력합니다.
 
 데이터는 `local_data` 폴더에 저장됩니다. 이 폴더를 지우면 체험용 샘플 데이터(아이디 `admin` 등, 비밀번호 `1234`)로 다시 만들어집니다.
 같은 와이파이의 휴대폰에서 `http://PC의IP:8050` 으로 접속해 볼 수도 있습니다.

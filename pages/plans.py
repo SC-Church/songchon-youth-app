@@ -25,7 +25,7 @@ def layout(**_):
     dept = auth.current_dept_id(u)
     if not dept:
         return ui.page("일정·자료실", ui.no_dept())
-    y = sv.today().year
+    y = int(auth.current_year())
     years = sorted({p.get("year") for p in store.find("plans", dept_id=dept)} |
                    {d.get("year") for d in store.find("documents", dept_id=dept)} | {str(y), str(y + 1)}, reverse=True)
     plan_form = html.Div([
@@ -41,7 +41,7 @@ def layout(**_):
     modal = dbc.Modal([dbc.ModalHeader(dbc.ModalTitle(id="pl-modal-title")),
                        dbc.ModalBody([html.Div(id="pl-day-list"), plan_form])],
                       id="pl-modal", is_open=False)
-    t = sv.today()
+    t = sv.today() if sv.today().year == y else sv.parse_date(sv.default_date(y))
     cal = dbc.Card(dbc.CardBody([
         dcc.Store(id="pl-month", data=f"{t.year}-{t.month:02d}"),
         html.Div([dbc.Button(html.I(className="bi bi-chevron-left"), id="pl-prev", color="light", size="sm"),

@@ -61,6 +61,7 @@ def seed_demo():
     youth = store.insert("departments", {"name": "청소년부", "sort": "1", "active": "Y"})
     kids = store.insert("departments", {"name": "어린이부", "sort": "2", "active": "Y"})
     store.insert("departments", {"name": "청년부", "sort": "3", "active": "Y"})
+    year = str(services.today().year)
     classes = []
     sort = 0
     for lvl, school in (("중", "중"), ("고", "고")):
@@ -68,10 +69,10 @@ def seed_demo():
             for gender in ("남", "여"):
                 sort += 1
                 classes.append(store.insert("classes", {
-                    "dept_id": youth["id"], "name": f"{lvl}{g} {gender}자반", "grade": f"{lvl}{g}",
+                    "dept_id": youth["id"], "year": year, "name": f"{lvl}{g} {gender}자반", "grade": f"{lvl}{g}",
                     "gender": gender, "sort": str(sort), "active": "Y"}))
     for i, n in enumerate(["유년부 1반", "유년부 2반", "초등부 1반"]):
-        store.insert("classes", {"dept_id": kids["id"], "name": n, "sort": str(i + 1), "active": "Y"})
+        store.insert("classes", {"dept_id": kids["id"], "year": year, "name": n, "sort": str(i + 1), "active": "Y"})
 
     students = []
     for c in classes:
@@ -80,7 +81,7 @@ def seed_demo():
             g = c["grade"]
             yr = 2026 - (12 + int(g[1]) + (3 if g[0] == "고" else 0))
             students.append({
-                "dept_id": youth["id"], "class_id": c["id"], "name": ln + rnd.choice(FIRST),
+                "dept_id": youth["id"], "year": year, "class_id": c["id"], "name": ln + rnd.choice(FIRST),
                 "gender": c["gender"], "birth": f"{yr}-{rnd.randint(1, 12):02d}-{rnd.randint(1, 28):02d}",
                 "phone": f"010-{rnd.randint(1000, 9999)}-{rnd.randint(1000, 9999)}",
                 "school": rnd.choice(SCHOOLS[g[0]]), "grade": g,
@@ -132,7 +133,7 @@ def seed_demo():
     store.insert("visits", {"student_id": students[1]["id"], "date": (sun - timedelta(days=3)).isoformat(),
                             "method": "전화", "content": "통화 안 됨, 문자 남김", "excused": "N", "by": "이선생"})
 
-    nc = store.insert("students", {"dept_id": youth["id"], "class_id": classes[2]["id"], "name": "새친구민수",
+    nc = store.insert("students", {"dept_id": youth["id"], "year": year, "class_id": classes[2]["id"], "name": "새친구민수",
                                    "gender": "남", "grade": "중2", "status": "새친구",
                                    "registered_at": (sun - timedelta(weeks=3)).isoformat()})
     store.insert("newcomers", {"student_id": nc["id"], "dept_id": youth["id"],

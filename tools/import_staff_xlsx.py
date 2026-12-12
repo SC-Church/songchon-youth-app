@@ -1,9 +1,11 @@
-"""교사 명단 엑셀(xlsx)로 교사 정보를 새로 입력합니다. 기존 교사 계정은 모두 삭제합니다.
+"""교사 명단 엑셀(xlsx)로 교사 정보를 새로 입력합니다. 기존 교사 계정은 (모든 학년도) 모두 삭제합니다.
+
+담당 반은 지정한 학년도의 반에서 찾고, 교사는 그 학년도 명단에 들어갑니다.
 
 엑셀 형식: '반구분 | 이름 | 연락처' (반구분 예: 중1남, 고2여, 회계, 부장, 전도사님, 예배팀, 미정)
 로그인 아이디 = 연락처 숫자, 초기 비밀번호 = 1225 (로그인 후 '내 정보'에서 변경)
 
-    python tools/import_staff_xlsx.py "청소년부_2027/2027년 청소년부 교사.xlsx"
+    python tools/import_staff_xlsx.py 2027 "부서/청소년부/2027/2027년 청소년부 교사.xlsx"
 """
 import os
 import re
@@ -31,7 +33,7 @@ def s(v):
     return "" if v is None else str(v).strip()
 
 
-def main(path):
+def main(year, path):
     wb = openpyxl.load_workbook(path, data_only=True)
     ws = wb.worksheets[0]
     rows = []
@@ -44,7 +46,8 @@ def main(path):
             rows.append((cells[col], cells[col + 1], cells[col + 2]))
 
     dept = next(d for d in store.all("departments") if d["name"] == DEPT_NAME)
-    classes = {c["name"]: c["id"] for c in store.all("classes") if c["dept_id"] == dept["id"]}
+    classes = {c["name"]: c["id"] for c in store.all("classes")
+               if c["dept_id"] == dept["id"] and c.get("year") == year}
 
     merged = {}  # 같은 사람이 여러 줄에 나오면 합침
     for label, name, phone in rows:
@@ -74,7 +77,7 @@ def main(path):
             "ministry": ", ".join(ministry), "role": role,
             "class_ids": ",".join(class_ids),
             "username": digits, "password_hash": auth.hash_pw(INITIAL_PASSWORD) if digits else "",
-            "active": "Y",
+            "active": "Y", "years": year,
         })
 
     if not any(r["role"] == "admin" for r in new_rows):
@@ -90,6 +93,6 @@ def main(path):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2:
+    if len(sys.argv) != 3 or not sys.argv[1].isdigit():
         sys.exit(__doc__)
-    main(sys.argv[1])
+    main(sys.argv[1], sys.argv[2])

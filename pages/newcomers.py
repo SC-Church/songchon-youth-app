@@ -21,7 +21,8 @@ def layout(**_):
     if not dept:
         return ui.page("새친구", ui.no_dept())
     classes = auth.visible_classes(u, dept)
-    staff = [s for s in store.all("staff") if s.get("active") != "N" and
+    year = auth.current_year()
+    staff = [s for s in store.all("staff") if s.get("active") != "N" and auth.in_year(s, year) and
              (not s.get("dept_ids") or dept in s["dept_ids"].split(","))]
     form = None
     if auth.has(u, "students_edit"):
@@ -33,14 +34,14 @@ def layout(**_):
                 ui.field("학교/학년", dbc.Input(id="nc-school", placeholder="예: 새빛중 2"), md=3, width=6),
                 ui.field("전화번호", dbc.Input(id="nc-phone", type="tel"), md=3, width=6),
                 ui.field("보호자 연락처", dbc.Input(id="nc-parent", type="tel"), md=4, width=6),
-                ui.field("첫 방문일", dbc.Input(id="nc-date", type="date", value=sv.last_service_day().isoformat()), md=3, width=6),
+                ui.field("첫 방문일", dbc.Input(id="nc-date", type="date", value=sv.default_date(year)), md=3, width=6),
                 ui.field("인도자(전도한 사람)", dbc.Input(id="nc-inviter"), md=3, width=6),
                 ui.field("배정 반(임시)", dbc.Select(id="nc-class", options=ui.opts(classes, empty="미배정"), value=""), md=3, width=6),
                 ui.field("정착 담당", dbc.Select(id="nc-care", options=ui.opts(staff, empty="-"), value=""), md=3, width=6),
             ]),
             dbc.Button("등록", id="nc-add", color="primary", size="sm"),
         ]), className="mb-3 bg-light")
-    return ui.page("새친구 정착 관리", form, html.Div(id="nc-msg", className="mb-2"),
+    return ui.page(f"{year}학년도 새친구 정착 관리", form, html.Div(id="nc-msg", className="mb-2"),
                    dbc.Select(id="nc-filter", options=[{"label": "진행 중", "value": "open"}, {"label": "전체", "value": "all"}],
                               value="open", className="mb-2", style={"maxWidth": "160px"}),
                    html.Div(id="nc-list"))
@@ -93,13 +94,15 @@ def add(n, name, gender, school, phone, parent, d, inviter, cid, care, mode):
         raise PreventUpdate
     if not (name or "").strip():
         return ui.note("이름을 입력하세요.", "danger"), no_update
+    if cid and cid not in {c["id"] for c in auth.visible_classes(u, auth.current_dept_id(u))}:
+        return ui.note("이 학년도의 반만 고를 수 있습니다.", "danger"), no_update
     if not auth.is_full(u) and cid and cid not in auth.my_class_ids(u):
         return ui.note("담당 반에만 배정할 수 있습니다.", "danger"), no_update
     if not auth.is_full(u) and not cid:
-        mine = sorted(auth.my_class_ids(u))
+        mine = [c["id"] for c in auth.visible_classes(u, auth.current_dept_id(u))]
         cid = mine[0] if mine else ""
     dept = auth.current_dept_id(u)
-    s = store.insert("students", {"dept_id": dept, "class_id": cid or "", "name": name.strip(), "gender": gender or "",
+    s = store.insert("students", {"dept_id": dept, "year": auth.current_year(), "class_id": cid or "", "name": name.strip(), "gender": gender or "",
                                   "school": school or "", "phone": phone or "", "mother_phone": parent or "",
                                   "status": "새친구", "registered_at": d or sv.today().isoformat(),
                                   "consent_privacy": "N", "updated_at": now_str()})

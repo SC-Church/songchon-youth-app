@@ -7,11 +7,11 @@
 TABLES = {
     # 부서: 청소년부, 어린이부, 청년부 ...
     "departments": ["id", "name", "sort", "active", "note", "created_at"],
-    # 반: 중1 남자반 ...  merged_into = 합쳐진 대상 반 id
-    "classes": ["id", "dept_id", "name", "grade", "gender", "sort", "active",
+    # 반: 중1 남자반 ...  merged_into = 합쳐진 대상 반 id, year = 학년도(반은 해마다 새로 만듦)
+    "classes": ["id", "dept_id", "year", "name", "grade", "gender", "sort", "active",
                 "merged_into", "note", "created_at"],
-    # 학생 개인정보
-    "students": ["id", "dept_id", "class_id", "name", "gender", "birth", "phone",
+    # 학생 개인정보 (학년도마다 한 줄: year = 학년도, prev_id = 지난 학년도의 같은 학생 id)
+    "students": ["id", "dept_id", "year", "prev_id", "class_id", "name", "gender", "birth", "phone",
                  "school", "grade", "father_name", "father_phone", "mother_name",
                  "mother_phone", "address", "photo_file_id", "baptism", "status",
                  "consent_privacy", "consent_photo", "consent_date", "consent_guardian",
@@ -20,7 +20,8 @@ TABLES = {
     "class_history": ["id", "student_id", "from_class_id", "to_class_id", "date",
                       "reason", "moved_attendance", "by", "created_at"],
     # 교사/교역자/임원 계정 + 개인정보
-    "staff": ["id", "dept_ids", "name", "phone", "email", "birth", "address",
+    # years = 교사로 섬기는 학년도 (쉼표 구분, 비우면 모든 학년도)
+    "staff": ["id", "dept_ids", "years", "name", "phone", "email", "birth", "address",
               "position", "ministry", "role", "class_ids", "username",
               "password_hash", "active", "note", "created_at"],
     # 출석 (class_id = 출석 당시 반)

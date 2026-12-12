@@ -52,5 +52,5 @@ def layout(**_):
     guide = dbc.Alert([html.B("알림 기준: "), f"사유 없는 결석이 {th}회 이상 이어지면 담당교사 확인, {esc}회 이상이면 교역자 보고로 표시됩니다. ",
                        "심방에서 '특이사항(결석 사유) 확인됨'을 체크하거나 출석체크 때 사유를 적으면 알림에서 빠집니다."],
                       color="light", className="small")
-    return ui.page("결석 알림·심방", guide, html.Div(cards), html.H6("최근 심방 기록", className="fw-bold mt-4"),
+    return ui.page(f"{auth.current_year()}학년도 결석 알림·심방", guide, html.Div(cards), html.H6("최근 심방 기록", className="fw-bold mt-4"),
                    ui.table(["날짜", "학생", "방법", "내용", "기록자"], vrows) if vrows else html.Div("기록 없음", className="text-muted small"))

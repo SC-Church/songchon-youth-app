@@ -22,6 +22,26 @@ def last_service_day(d=None):
     return d - timedelta(days=(d.weekday() - wd) % 7)
 
 
+def default_date(year):
+    """학년도 화면의 기본 날짜: 올해(또는 12월에 준비하는 내년)면 최근 예배일, 지난 학년도면 그해 마지막 예배일"""
+    y, t = int(year), today()
+    if y == t.year or (y == t.year + 1 and t.month == 12):
+        return last_service_day().isoformat()
+    if y < t.year:
+        return last_service_day(date(y, 12, 31)).isoformat()
+    return last_service_day(date(y, 1, 7)).isoformat()
+
+
+def year_range(dept_id, year):
+    """통계 기본 기간: 그 학년도 반의 출석 기록 전체 (기록이 없으면 1월 1일 ~ 오늘/12월 31일)"""
+    import auth
+    cids = {c["id"] for c in auth.year_classes(dept_id, year)}
+    dates = [r["date"] for r in store.all("attendance") if r["class_id"] in cids]
+    start = min(dates + [f"{year}-01-01"])
+    end = max(dates + [min(today().isoformat(), f"{year}-12-31")])
+    return start, end if end > start else f"{year}-12-31"
+
+
 def parse_date(s):
     try:
         return datetime.strptime(str(s)[:10], "%Y-%m-%d").date()
@@ -300,21 +320,26 @@ def promote(user, mapping, move_attendance=False):
 
 
 def purge_expired(user):
-    """졸업/이동 후 보관기간이 지난 학생 개인정보 파기(이름 외 정보 삭제)"""
+    """졸업/이동 후 보관기간이 지난 학생 개인정보 파기(이름 외 정보 삭제) — 지난 학년도 기록도 함께"""
     years = to_int(store.setting("retention_years"), 3)
     limit = today() - timedelta(days=365 * years)
-    targets = []
-    for s in store.all("students"):
+    by_id = {s["id"]: s for s in store.all("students")}
+    targets, seen = [], set()
+    for s in by_id.values():
         if s.get("status") in ("졸업", "이동") and s.get("left_at"):
             d = parse_date(s["left_at"])
-            if d and d < limit and s.get("phone") != "(파기됨)":
-                targets.append(s)
+            if d and d < limit:
+                x = s
+                while x and x["id"] not in seen:  # 지난 학년도의 같은 학생
+                    seen.add(x["id"])
+                    if x.get("phone") != "(파기됨)":
+                        targets.append(x)
+                    x = by_id.get(x.get("prev_id"))
     clear = ["phone", "birth", "school", "father_name", "father_phone", "mother_name",
              "mother_phone", "address", "note"]
     upd = []
     for s in targets:
-        if s.get("photo_file_id"):
-            store.delete_file(s["photo_file_id"])
+        delete_photo_if_unused(s.get("photo_file_id"), seen)
         ch = {c: "" for c in clear}
         ch.update({"phone": "(파기됨)", "photo_file_id": ""})
         upd.append((s["id"], ch))
@@ -322,6 +347,137 @@ def purge_expired(user):
     if upd:
         audit(user, "개인정보파기", "students", "", f"{len(upd)}명")
     return len(upd)
+
+
+def delete_photo_if_unused(file_id, exclude_ids=()):
+    """학년도마다 학생 줄이 따로 있어 사진을 같이 쓰므로, 다른 학년도 기록이 안 쓸 때만 지움"""
+    if not file_id:
+        return
+    if any(s.get("photo_file_id") == file_id and s["id"] not in exclude_ids for s in store.all("students")):
+        return
+    try:
+        store.delete_file(file_id)
+    except Exception:
+        pass
+
+
+def linked_students(s):
+    """같은 학생의 다른 학년도 기록 [(학년도, 학생행)] — prev_id 로 이어짐"""
+    rows = store.all("students")
+    by_id = {r["id"]: r for r in rows}
+    nxt = {}
+    for r in rows:
+        if r.get("prev_id"):
+            nxt.setdefault(r["prev_id"], []).append(r)
+    out, seen, stack = [], {s["id"]}, [s]
+    while stack:
+        x = stack.pop()
+        for y in [by_id.get(x.get("prev_id"))] + nxt.get(x["id"], []):
+            if y and y["id"] not in seen:
+                seen.add(y["id"])
+                out.append(y)
+                stack.append(y)
+    return sorted(((r.get("year", ""), r) for r in out), key=lambda x: x[0])
+
+
+# ---------------- 새 학년도 ----------------
+GRADE_ORDER = ["초1", "초2", "초3", "초4", "초5", "초6", "중1", "중2", "중3", "고1", "고2", "고3"]
+
+
+def next_grade(g):
+    """'중3' → '고1', '고3' → None(졸업), 모르는 학년은 그대로"""
+    if g not in GRADE_ORDER:
+        return g
+    i = GRADE_ORDER.index(g)
+    return GRADE_ORDER[i + 1] if i + 1 < len(GRADE_ORDER) else None
+
+
+COPY_SKIP = {"id", "year", "prev_id", "class_id", "created_at", "updated_at"}
+
+
+def start_year(user, dept_id, src, dst, promote=True, carry_staff=True):
+    """지난 학년도(src)의 반·학생·교사 명단을 새 학년도(dst)로 가져오기.
+
+    - 반: 같은 이름의 반을 새 학년도에 만듦 (이미 있으면 그대로 씀)
+    - 학생: promote 면 한 학년 올려 해당 학년 반에 넣고, 마지막 학년(고3 등)은 지난 학년도에서 졸업 처리.
+      이미 가져온 학생은 건너뜀 (여러 번 눌러도 중복 없음)
+    - 교사: carry_staff 면 지난 학년도 교사를 새 학년도 명단에 넣고 같은 이름의 반 담당을 이어감
+    """
+    import auth
+    src_classes = auth.year_classes(dept_id, src, include_inactive=False)
+    dst_classes = auth.year_classes(dept_id, dst)
+    by_name = {c["name"]: c for c in dst_classes}
+    new_classes = []
+    for c in src_classes:
+        if c["name"] not in by_name:
+            nc = {k: c.get(k, "") for k in ("dept_id", "name", "grade", "gender", "sort", "note")}
+            nc.update({"year": dst, "active": "Y"})
+            new_classes.append(nc)
+    new_classes = store.insert_many("classes", new_classes) or []
+    for c in new_classes:
+        by_name[c["name"]] = c
+    dst_all = list(by_name.values())
+    cmap = {c["id"]: by_name[c["name"]]["id"] for c in src_classes}
+
+    def target(c):
+        """(새 반 id, 새 학년) — 새 반 id 가 None 이면 졸업"""
+        if not c:
+            return "", None
+        g = c.get("grade", "")
+        g2 = next_grade(g) if promote else g
+        if g2 is None:
+            return None, None
+        if g2 == g:
+            return cmap.get(c["id"], ""), g
+        hit = by_name.get(c["name"].replace(g, g2, 1)) or next(
+            (x for x in dst_all if x.get("grade") == g2 and x.get("gender") == c.get("gender")), None)
+        return (hit or {}).get("id", ""), g2
+
+    src_cls = {c["id"]: c for c in auth.year_classes(dept_id, src)}
+    done = {s.get("prev_id") for s in year_students(dept_id, dst)}
+    ins, grads = [], []
+    for s in year_students(dept_id, src):
+        if s.get("status") in ("졸업", "이동") or s["id"] in done:
+            continue
+        c = src_cls.get(s.get("class_id"))
+        cid, g2 = target(c)
+        if cid is None:
+            grads.append(s["id"])
+            continue
+        row = {k: v for k, v in s.items() if k not in COPY_SKIP}
+        row.update({"year": dst, "prev_id": s["id"], "class_id": cid, "updated_at": now_str()})
+        if promote and s.get("grade") in GRADE_ORDER:
+            row["grade"] = next_grade(s["grade"]) or s["grade"]
+        elif g2 and not s.get("grade"):
+            row["grade"] = g2
+        if row.get("status") == "새친구":
+            row["status"] = "재적"
+        ins.append(row)
+    store.insert_many("students", ins)
+    if grads:
+        store.update_many("students", [(i, {"status": "졸업", "left_at": today().isoformat()}) for i in grads])
+    n_staff = 0
+    if carry_staff:
+        upd = []
+        for s in store.all("staff"):
+            ds = [d for d in (s.get("dept_ids") or "").split(",") if d]
+            ys = auth.staff_years(s)
+            if s.get("active") == "N" or (ds and dept_id not in ds) or not ys or src not in ys:
+                continue
+            cl = [x for x in (s.get("class_ids") or "").split(",") if x]
+            add = [cmap[x] for x in cl if x in cmap and cmap[x] not in cl]
+            ch = {}
+            if dst not in ys:
+                ch["years"] = ",".join(sorted(ys + [dst]))
+            if add:
+                ch["class_ids"] = ",".join(cl + add)
+            if ch:
+                upd.append((s["id"], ch))
+                n_staff += 1
+        store.update_many("staff", upd)
+    audit(user, "새학년도", "classes", dept_id,
+          f"{src}→{dst} 반 {len(new_classes)} 학생 {len(ins)} 졸업 {len(grads)} 교사 {n_staff}")
+    return {"classes": len(new_classes), "students": len(ins), "graduated": len(grads), "staff": n_staff}
 
 
 # ---------------- 새친구 ----------------
@@ -356,11 +512,17 @@ def upcoming_birthdays(students, days=7):
     return out
 
 
-def visible_students(user, dept_id, include_left=False):
+def year_students(dept_id, year=None):
+    import auth
+    year = year or auth.current_year()
+    return [s for s in store.all("students") if s.get("dept_id") == dept_id and s.get("year") == year]
+
+
+def visible_students(user, dept_id, include_left=False, year=None):
     import auth
     if not dept_id or not auth.has(user, "students"):
         return []
-    rows = [s for s in store.all("students") if s.get("dept_id") == dept_id]
+    rows = year_students(dept_id, year)
     if not auth.class_scope_all(user):
         mine = auth.my_class_ids(user)
         rows = [s for s in rows if s.get("class_id") in mine]
@@ -374,8 +536,8 @@ def visible_students(user, dept_id, include_left=False):
 def short_class(name):
     """'중1 남자반' → '중1남', '고2 여자A반' → '고2여A'"""
     import re
-    m = re.fullmatch(r"(중|고)(\d)\s*(남|여)자?\s*([A-Za-z]?)반?", (name or "").strip())
-    return f"{m.group(1)}{m.group(2)}{m.group(3)}{m.group(4)}" if m else (name or "")
+    m = re.fullmatch(r"(중|고)(\d)\s*(?:(남|여)자?)?\s*([A-Za-z]?)반?", (name or "").strip())
+    return "".join(g or "" for g in m.groups()) if m else (name or "")
 
 
 def report_row(dept_id, date_str):
@@ -439,15 +601,18 @@ def save_class_note(user, dept_id, class_id, date_str, memo):
                                      "by": user["name"], "updated_at": now_str()})
 
 
-def report_staff(dept_id):
-    """보고서 교사 출결 대상: 부서 교사(전도사 제외). (표시 반명, 교사) 목록 — 반 순서대로"""
-    classes = sorted([c for c in store.find("classes", dept_id=dept_id) if c.get("active") != "N"],
-                     key=lambda c: to_int(c.get("sort")))
+def report_staff(dept_id, year=None):
+    """보고서 교사 출결 대상: 그 학년도 부서 교사(전도사 제외). (표시 반명, 교사) 목록 — 반 순서대로"""
+    import auth
+    year = year or auth.current_year()
+    classes = auth.year_classes(dept_id, year, include_inactive=False)
     order = {c["id"]: i for i, c in enumerate(classes)}
     names = {c["id"]: short_class(c["name"]) for c in classes}
     out = []
     for s in store.all("staff"):
-        if s.get("active") == "N" or s.get("role") == "admin":
+        is_head = "부장" in (s.get("position") or "") + (s.get("ministry") or "")
+        # 교역자(관리자 권한)는 빼되, 관리자 권한을 받은 부장은 교사 출결에 넣음
+        if s.get("active") == "N" or (s.get("role") == "admin" and not is_head) or not auth.in_year(s, year):
             continue
         ds = [d for d in (s.get("dept_ids") or "").split(",") if d]
         if ds and dept_id not in ds:
@@ -458,7 +623,7 @@ def report_staff(dept_id):
         else:
             label = (s.get("ministry") or s.get("position") or "").split(",")[0].strip()
             label = label.replace(" 담임", "") or "교사"
-            key = (2, 0) if s.get("role") == "head" else (1, 0)
+            key = (2, 0) if s.get("role") == "head" or is_head else (1, 0)
         out.append((key, label, s))
     out.sort(key=lambda x: (x[0], x[1], x[2]["name"]))
     return [(label, s) for _, label, s in out]
@@ -504,12 +669,13 @@ def korean_md(date_str):
     return f"{d.month}월{d.day}일" if d else date_str
 
 
-def report_data(dept_id, date_str):
-    """예배 보고서 한 장에 필요한 값 전부"""
+def report_data(dept_id, date_str, year=None):
+    """예배 보고서 한 장에 필요한 값 전부 (반·학생·교사는 그 학년도 기준)"""
+    import auth
+    year = year or auth.current_year()
     rep = report_row(dept_id, date_str) or {}
-    classes = sorted([c for c in store.find("classes", dept_id=dept_id) if c.get("active") != "N"],
-                     key=lambda c: to_int(c.get("sort")))
-    students = [s for s in store.find("students", dept_id=dept_id) if s.get("status") not in ("졸업", "이동")]
+    classes = auth.year_classes(dept_id, year, include_inactive=False)
+    students = [s for s in year_students(dept_id, year) if s.get("status") not in ("졸업", "이동")]
     att = {r["student_id"]: r for r in attendance_on(date_str, dept_id=dept_id)}
     class_rows = []
     for c in classes:
@@ -535,7 +701,7 @@ def report_data(dept_id, date_str):
     # 교사
     st_att = staff_attendance_on(dept_id, date_str)
     staff_rows = []
-    for label, s in report_staff(dept_id):
+    for label, s in report_staff(dept_id, year):
         r = st_att.get(s["id"])
         staff_rows.append({"label": label, "name": s["name"],
                            "mark": "○" if r and r["status"] == "출석" else ("-" if r else ""),
@@ -564,9 +730,12 @@ def report_data(dept_id, date_str):
     offering_rows = [{"kind": k, "count": to_int(offs[k]["count"]), "amount": to_int(offs[k]["amount"])}
                      for k in kinds if k in offs]
     staff_all = store.all("staff")
-    head = next((s["name"] for s in staff_all if s.get("role") == "head" and s.get("active") != "N"
+    head = next((s["name"] for s in staff_all if s.get("active") != "N" and auth.in_year(s, year)
+                 and (s.get("role") == "head" or "부장" in (s.get("ministry") or "") + (s.get("position") or ""))
                  and (not s.get("dept_ids") or dept_id in s["dept_ids"].split(","))), "")
-    pastor = next((s["name"] for s in staff_all if s.get("role") == "admin" and s.get("active") != "N"), "")
+    pastor = next((s["name"] for s in staff_all if s.get("role") == "admin" and s.get("active") != "N"
+                   and auth.in_year(s, year) and "전도사" in (s.get("position") or "")), "") or \
+        next((s["name"] for s in staff_all if s.get("role") == "admin" and s.get("active") != "N"), "")
     return {
         "date": date_str, "report": rep, "classes": class_rows, "staff": staff_rows,
         "newcomer_present": newcomer_present,

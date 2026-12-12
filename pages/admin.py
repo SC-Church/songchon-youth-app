@@ -47,9 +47,13 @@ def layout(**_):
                        for k, label in SETTINGS] +
                       [ui.field("출석 기준 요일", dbc.Select(id="set-attendance_weekday",
                                                          options=[{"label": w + "요일", "value": str(i)} for i, w in enumerate(WEEKDAYS)],
-                                                         value=store.setting("attendance_weekday")), md=6)]),
+                                                         value=store.setting("attendance_weekday")), md=6),
+                       ui.field("기본 학년도 (로그인하면 처음 보이는 학년도)", dbc.Select(
+                           id="set-default_year", options=[{"label": "자동 (가장 최근 학년도)", "value": ""}] +
+                           [{"label": f"{y}학년도", "value": y} for y in auth.year_options()],
+                           value=store.setting("default_year") or ""), md=6)]),
               dbc.Button("설정 저장", id="set-save", color="primary", size="sm")),
-        _card("엑셀로 학생 일괄 등록 (현재 부서)",
+        _card(f"엑셀로 학생 일괄 등록 (현재 부서 · {auth.current_year()}학년도)",
               html.Div(["양식을 내려받아 작성한 뒤 올리세요. '반' 칸은 반 이름과 똑같이 적으면 자동 배정되고, "
                         "없는 반 이름이면 새로 만듭니다. 이름과 전화번호가 같은 학생은 건너뜁니다."], className="small text-muted mb-2"),
               dbc.Button("양식 내려받기", id="im-template", size="sm", color="outline-secondary", className="mb-2"),
@@ -75,12 +79,16 @@ def layout(**_):
 
 
 @callback(Output("ad-msg", "children"), Input("set-save", "n_clicks"),
-          *[State(f"set-{k}", "value") for k, _ in SETTINGS], State("set-attendance_weekday", "value"), prevent_initial_call=True)
+          *[State(f"set-{k}", "value") for k, _ in SETTINGS], State("set-attendance_weekday", "value"),
+          State("set-default_year", "value"), prevent_initial_call=True)
 def save_settings(n, *vals):
     u = auth.current_user()
     if not n or not auth.has(u, "admin"):
         raise PreventUpdate
+    *vals, default_year = vals
     keys = [k for k, _ in SETTINGS] + ["attendance_weekday"]
+    if auth.has(u, "admin") and (default_year or "") != (store.setting("default_year") or ""):
+        store.set_setting("default_year", default_year if auth.valid_year(default_year) else "")
     for k, v in zip(keys, vals):
         if v not in (None, ""):
             store.set_setting(k, str(sv.to_int(v)))
@@ -114,8 +122,9 @@ def import_students(contents, filename):
     if "이름" not in df.columns:
         return ui.note("'이름' 열이 필요합니다. 양식을 확인하세요.", "danger")
     dept = auth.current_dept_id(u)
-    classes = {c["name"]: c["id"] for c in store.find("classes", dept_id=dept)}
-    existing = {(s["name"], s.get("phone", "")) for s in store.find("students", dept_id=dept)}
+    year = auth.current_year()
+    classes = {c["name"]: c["id"] for c in auth.year_classes(dept, year)}
+    existing = {(s["name"], s.get("phone", "")) for s in sv.year_students(dept, year)}
     rows, skipped, new_classes = [], 0, []
     for _, r in df.iterrows():
         name = str(r.get("이름", "")).strip()
@@ -131,11 +140,11 @@ def import_students(contents, filename):
         cid = ""
         if cname:
             if cname not in classes:
-                c = store.insert("classes", {"dept_id": dept, "name": cname, "active": "Y", "sort": str(len(classes) + 1)})
+                c = store.insert("classes", {"dept_id": dept, "year": year, "name": cname, "active": "Y", "sort": str(len(classes) + 1)})
                 classes[cname] = c["id"]
                 new_classes.append(cname)
             cid = classes[cname]
-        rows.append({**rec, "dept_id": dept, "class_id": cid, "status": "재적", "consent_privacy": "N",
+        rows.append({**rec, "dept_id": dept, "year": year, "class_id": cid, "status": "재적", "consent_privacy": "N",
                      "registered_at": sv.today().isoformat(), "updated_at": now_str()})
         existing.add((name, rec["phone"]))
     store.insert_many("students", rows)

@@ -21,7 +21,7 @@ def layout(date=None, **_):
     dept = auth.current_dept_id(u)
     if not dept:
         return ui.page("예배보고서", ui.no_dept())
-    d = date or sv.last_service_day().isoformat()
+    d = date or sv.default_date(auth.current_year())
     actions = [dbc.Button([html.I(className="bi bi-save me-1"), "저장"], id="rp-save", color="primary", size="sm"),
                dbc.Button([html.I(className="bi bi-file-earmark-pdf me-1"), "PDF 출력"], id="rp-print",
                           href=f"/report/print?date={d}", target="_blank", external_link=True,
@@ -33,7 +33,7 @@ def layout(date=None, **_):
                    dbc.Button([html.I(className="bi bi-save me-1"), "저장"], id="rp-save2", color="primary",
                               className="w-100 mt-2 mb-3"),
                    actions=actions,
-                   subtitle="학생 출결과 반 메모는 출석체크에서 자동으로 들어옵니다.")
+                   subtitle=f"{auth.current_year()}학년도 반·교사 기준 · 학생 출결과 반 메모는 출석체크에서 자동으로 들어옵니다.")
 
 
 def _card(title, *children, extra=None):
@@ -55,7 +55,8 @@ def render(d, _):
     if not d or not auth.has(u, "report"):
         raise PreventUpdate
     dept = auth.current_dept_id(u)
-    data = sv.report_data(dept, d)
+    year = auth.current_year()
+    data = sv.report_data(dept, d, year)
     rep = data["report"]
     edit = auth.has(u, "report_edit")
     cards = []
@@ -68,7 +69,7 @@ def render(d, _):
             html.A("설교문 등록은 '설교' 화면에서", href=f"/sermons?date={d}", className="small")))
         st_att = sv.staff_attendance_on(dept, d)
         st_rows = []
-        for label, s in sv.report_staff(dept):
+        for label, s in sv.report_staff(dept, year):
             cur = st_att.get(s["id"])
             st_rows.append(dbc.Row([
                 dbc.Col(html.Div([html.Span(label, className="badge bg-light text-dark me-1"), s["name"]]),

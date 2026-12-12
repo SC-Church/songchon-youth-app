@@ -19,12 +19,13 @@ def layout(**_):
     dept = auth.current_dept_id(u)
     if not dept:
         return ui.page("임원·예배팀", ui.no_dept())
-    y = sv.today().year
+    y = int(auth.current_year())
     years = sorted({g.get("year") for g in store.find("groups", dept_id=dept)} | {str(y)}, reverse=True)
     edit = None
     if auth.has(u, "groups_edit"):
         students = sv.visible_students(u, dept)
-        staff = [s for s in store.all("staff") if s.get("active") != "N" and (not s.get("dept_ids") or dept in s["dept_ids"])]
+        staff = [s for s in store.all("staff") if s.get("active") != "N" and auth.in_year(s)
+                 and (not s.get("dept_ids") or dept in s["dept_ids"])]
         people = [{"label": f"(학생) {s['name']}", "value": "s:" + s["id"]} for s in students] + \
                  [{"label": f"(교사) {s['name']}", "value": "t:" + s["id"]} for s in staff]
         edit = dbc.Card(dbc.CardBody([

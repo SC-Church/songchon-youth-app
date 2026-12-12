@@ -24,9 +24,24 @@ def layout(**_):
     dept = auth.current_dept_id(u)
     if not dept:
         return ui.page("부서·반 관리", _dept_section(u), ui.no_dept())
-    return ui.page("부서·반 관리",
+    year = auth.current_year()
+    years = auth.year_options()
+    src_default = next((y for y in years if y < year), years[-1] if years else year)
+    return ui.page(f"{year}학년도 부서·반 관리",
                    html.Div(id="cl-msg"),
-                   _section("반 목록", html.Div(id="cl-table")),
+                   _section(f"{year}학년도 반 목록", html.Div(id="cl-table"),
+                            desc="반·학생·교사 배정은 학년도마다 따로 관리합니다. 다른 학년도는 상단의 학년도 메뉴에서 고르세요."),
+                   _section("새 학년도 시작 (지난 학년도에서 가져오기)", dbc.Row([
+                       ui.field("가져올 학년도", dbc.Select(id="ny-src", options=ui.list_opts(years), value=src_default), md=3, width=6),
+                       ui.field("새 학년도", dbc.Input(id="ny-dst", type="number", value=str(int(year) + 1)), md=3, width=6),
+                   ]), dbc.Checkbox(id="ny-promote", value=True,
+                                    label="학년 올리기 (중1→중2 … 중3→고1, 고3은 지난 학년도에서 졸업 처리)"),
+                       dbc.Checkbox(id="ny-staff", value=True, label="교사 명단과 반 담당도 이어가기 (같은 이름의 반)"),
+                       dcc.ConfirmDialogProvider(dbc.Button("새 학년도 만들기", color="success", size="sm", className="mt-2"),
+                                                 id="ny-go", message="지난 학년도의 반·학생·교사 명단을 새 학년도로 가져옵니다. 진행할까요?"),
+                       html.Div(id="ny-msg", className="mt-2"),
+                       desc="반은 같은 이름으로 새로 만들고, 학생 정보는 새 학년도용으로 복사합니다. 지난 학년도의 출석·심방 기록은 "
+                            "그대로 남습니다. 여러 번 눌러도 이미 가져온 학생은 다시 만들지 않습니다."),
                    _section("반 추가·수정", dbc.Row([
                        ui.field("수정할 반", dbc.Select(id="cl-edit-id", options=[], value=""), md=4, width=12),
                        ui.field("반 이름 *", dbc.Input(id="cl-name", placeholder="예: 중1 남자반"), md=4, width=12),
@@ -73,8 +88,7 @@ def _dept_section(u):
 
 
 def _all_classes(dept, include_inactive=False):
-    rows = [c for c in store.find("classes", dept_id=dept) if include_inactive or c.get("active") != "N"]
-    return sorted(rows, key=lambda c: (sv.to_int(c.get("sort")), c["name"]))
+    return auth.year_classes(dept, include_inactive=include_inactive)
 
 
 @callback(Output("cl-table", "children"), Output("cl-edit-id", "options"), Output("mg-src", "options"),
@@ -87,7 +101,7 @@ def refresh(_):
     dept = auth.current_dept_id(u)
     classes = _all_classes(dept, True)
     active = [c for c in classes if c.get("active") != "N"]
-    students = [s for s in store.find("students", dept_id=dept) if s.get("status") not in ("졸업", "이동")]
+    students = [s for s in sv.year_students(dept) if s.get("status") not in ("졸업", "이동")]
     rows = []
     for c in classes:
         n = len([s for s in students if s.get("class_id") == c["id"]])
@@ -99,11 +113,12 @@ def refresh(_):
         rows.append([html.A("반 미배정", href="/students?class_id=_none"), "", unassigned, "", ""])
     edit_opts = [{"label": "(새 반 추가)", "value": ""}] + ui.opts(classes)
     o = ui.opts(active, empty="선택")
-    # 진급 대상: 모든 부서의 활성 반 + 졸업
+    # 진급 대상: 같은 학년도 모든 부서의 활성 반 + 졸업
     all_active = []
     dn = {d["id"]: d["name"] for d in store.all("departments")}
+    year = auth.current_year()
     for c in store.all("classes"):
-        if c.get("active") != "N":
+        if c.get("active") != "N" and c.get("year") == year:
             all_active.append({"label": (c["name"] if c["dept_id"] == dept else f"[{dn.get(c['dept_id'], '')}] {c['name']}"),
                                "value": c["id"]})
     target_opts = [{"label": "그대로", "value": ""}, {"label": "졸업 처리", "value": "GRADUATE"}] + all_active
@@ -140,7 +155,7 @@ def save_class(n, cid, name, grade, gender, sort, active):
         return ui.note(f"'{name}' 반을 수정했습니다.")
     if not sort:
         data["sort"] = str(len(_all_classes(dept, True)) + 1)
-    c = store.insert("classes", {**data, "dept_id": dept})
+    c = store.insert("classes", {**data, "dept_id": dept, "year": auth.current_year()})
     sv.audit(u, "반추가", "classes", c["id"], name)
     return ui.note(f"'{name}' 반을 추가했습니다.")
 
@@ -177,7 +192,7 @@ def split(n, src, dst, new_name, ids, move_att):
         return ui.note("이동할 학생을 선택하세요.", "danger")
     if (new_name or "").strip():
         src_c = store.get("classes", src)
-        c = store.insert("classes", {"dept_id": src_c["dept_id"], "name": new_name.strip(), "grade": src_c.get("grade", ""),
+        c = store.insert("classes", {"dept_id": src_c["dept_id"], "year": src_c.get("year", ""), "name": new_name.strip(), "grade": src_c.get("grade", ""),
                                      "gender": src_c.get("gender", ""), "sort": str(sv.to_int(src_c.get("sort")) + 1),
                                      "active": "Y"})
         dst = c["id"]
@@ -199,6 +214,24 @@ def promote(n, values, ids, move_att):
         return ui.note("진급할 대상 반을 하나 이상 지정하세요.", "warning")
     cnt = sv.promote(u, mapping, bool(move_att))
     return ui.note(f"일괄 진급을 마쳤습니다. 학생 {cnt}명 처리.")
+
+
+@callback(Output("ny-msg", "children"), Input("ny-go", "submit_n_clicks"), State("ny-src", "value"),
+          State("ny-dst", "value"), State("ny-promote", "value"), State("ny-staff", "value"), prevent_initial_call=True)
+def new_year(n, src, dst, promote, carry):
+    u = auth.current_user()
+    if not n or not auth.has(u, "classes_manage"):
+        raise PreventUpdate
+    dst = str(dst or "").strip()
+    if not auth.valid_year(src) or not auth.valid_year(dst) or src == dst:
+        return ui.note("서로 다른 두 학년도를 고르세요.", "danger")
+    dept = auth.current_dept_id(u)
+    if not auth.year_classes(dept, src, include_inactive=False):
+        return ui.note(f"{src}학년도에 가져올 반이 없습니다.", "warning")
+    r = sv.start_year(u, dept, src, dst, bool(promote), bool(carry))
+    return ui.note([f"{dst}학년도를 만들었습니다: 새 반 {r['classes']}개, 학생 {r['students']}명, "
+                    f"졸업 처리 {r['graduated']}명, 교사 {r['staff']}명. ",
+                    html.A(f"{dst}학년도로 이동", href=f"/year/{dst}?next=/classes")], duration=30000)
 
 
 # ------------------------------------------------ 부서

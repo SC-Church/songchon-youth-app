@@ -104,6 +104,50 @@ def current_dept_id(user):
     return d if d in ids else ids[0]
 
 
+# ---------------- 학년도 ----------------
+def _today_year():
+    import services
+    return services.today().year
+
+
+def class_years():
+    return {c["year"] for c in store.all("classes") if (c.get("year") or "").isdigit()}
+
+
+def default_year():
+    """처음 보여줄 학년도: 설정의 '기본 학년도', 없으면 반이 만들어진 학년도 중 내년까지의 가장 최근 학년도"""
+    y = store.setting("default_year")
+    if valid_year(y):
+        return str(y)
+    t = _today_year()
+    ys = [int(y) for y in class_years() if int(y) <= t + 1]
+    return str(max(ys)) if ys else str(t)
+
+
+def valid_year(y):
+    y = str(y or "")
+    return y.isdigit() and 2000 <= int(y) <= 2100
+
+
+def current_year():
+    y = session.get("year") if has_request_context() else None
+    return str(y) if valid_year(y) else default_year()
+
+
+def year_options():
+    return sorted(class_years() | {str(_today_year()), current_year()}, reverse=True)
+
+
+def staff_years(s):
+    return [y for y in (s.get("years") or "").split(",") if y]
+
+
+def in_year(s, year=None):
+    """교사가 그 학년도 명단에 있는지 (years 를 비워두면 모든 학년도)"""
+    ys = staff_years(s)
+    return not ys or (year or current_year()) in ys
+
+
 def my_class_ids(user):
     return set(_split(user.get("class_ids")))
 
@@ -113,8 +157,18 @@ def class_scope_all(user):
     return user.get("role") in FULL | {"viewer"}
 
 
-def visible_classes(user, dept_id, include_inactive=False):
-    rows = [c for c in store.all("classes") if c.get("dept_id") == dept_id]
+def year_classes(dept_id, year=None, include_inactive=True):
+    """그 학년도·부서의 반 (순서대로)"""
+    year = year or current_year()
+    rows = [c for c in store.all("classes") if c.get("dept_id") == dept_id and c.get("year") == year
+            and (include_inactive or c.get("active") != "N")]
+    rows.sort(key=lambda c: (int(c.get("sort") or 0), c["name"]))
+    return rows
+
+
+def visible_classes(user, dept_id, include_inactive=False, year=None):
+    year = year or current_year()
+    rows = [c for c in store.all("classes") if c.get("dept_id") == dept_id and c.get("year") == year]
     if not include_inactive:
         rows = [c for c in rows if c.get("active") != "N"]
     if not class_scope_all(user):

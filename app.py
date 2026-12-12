@@ -154,6 +154,14 @@ def switch_dept(dept_id):
     return flask.redirect(nxt if nxt.startswith("/") and not nxt.startswith("//") else "/")
 
 
+@server.route("/year/<year>")
+def switch_year(year):
+    if auth.current_user() and auth.valid_year(year):
+        flask.session["year"] = str(year)
+    nxt = flask.request.args.get("next", "/")
+    return flask.redirect(nxt if nxt.startswith("/") and not nxt.startswith("//") else "/")
+
+
 @server.route("/healthz")
 def healthz():
     return "ok"
@@ -195,7 +203,7 @@ def report_print():
         return flask.Response("날짜가 올바르지 않습니다", status=400)
     dept_name = (store.get("departments", dept) or {}).get("name", "")
     services.audit(u, "예배보고서출력", "reports", "", d)
-    return rp.render(dept_name, services.report_data(dept, d))
+    return rp.render(dept_name, services.report_data(dept, d, auth.current_year()))
 
 
 # ---------------------------------------------------------------- 화면 틀
@@ -226,6 +234,7 @@ def serve_layout():
     depts = {d["id"]: d for d in store.all("departments")}
     dept_ids = auth.allowed_dept_ids(u)
     cur = auth.current_dept_id(u)
+    year = auth.current_year()
     links = [dbc.NavItem(dbc.NavLink([html.I(className=f"bi {ic} me-1"), label], href=href,
                                      active="exact"))
              for href, label, ic, perm in NAV if perm is None or auth.has(u, perm)]
@@ -234,6 +243,12 @@ def serve_layout():
         children=[dbc.DropdownMenuItem(depts[d]["name"], href=f"/dept/{d}", external_link=True)
                   for d in dept_ids], className="me-2") if len(dept_ids) > 1 else \
         html.Span()  # 부서가 하나면 로고 옆 부서명으로 충분
+    # 학년도: 반·학생·교사 명단과 출석·심방·새친구·통계가 모두 이 학년도 기준
+    year_menu = dbc.DropdownMenu(
+        label=f"{year}학년도", nav=True, in_navbar=True, className="me-2 year-menu",
+        children=[dbc.DropdownMenuItem("학년도 선택", header=True)] +
+                 [dbc.DropdownMenuItem(f"{y}학년도", href=f"/year/{y}", external_link=True, active=y == year)
+                  for y in auth.year_options()])
     user_menu = dbc.DropdownMenu(
         label=f"{u['name']}", nav=True, in_navbar=True, align_end=True,
         children=[dbc.DropdownMenuItem(auth.ROLES.get(u["role"], ""), header=True),
@@ -242,7 +257,7 @@ def serve_layout():
     navbar = dbc.Navbar(dbc.Container([
         dbc.NavbarBrand([html.Img(src="/assets/logo-white.png", className="brand-logo", alt="송촌장로교회"),
                          html.Span(depts.get(cur, {}).get("name") or config.APP_TITLE, className="brand-sub")], href="/"),
-        html.Div([dept_menu, dbc.NavbarToggler(id="nav-toggle")], className="d-flex align-items-center"),
+        html.Div([year_menu, dept_menu, dbc.NavbarToggler(id="nav-toggle")], className="d-flex align-items-center"),
         dbc.Collapse(dbc.Nav(links + [user_menu], navbar=True, className="ms-auto"),
                      id="nav-collapse", navbar=True, is_open=False),
     ], fluid=True), color=None, dark=True, sticky="top", expand="lg", className="navbar-holy")

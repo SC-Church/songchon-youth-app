@@ -22,7 +22,7 @@ def layout(**_):
     dept = auth.current_dept_id(u)
     if not dept:
         return ui.page("예산 관리", ui.no_dept())
-    y = sv.today().year
+    y = int(auth.current_year())
     years = sorted({b.get("year") for b in store.find("budget_items", dept_id=dept)} | {str(y), str(y + 1)}, reverse=True)
     item_form = dbc.Card(dbc.CardBody([
         html.Div("예산 항목 추가", className="fw-bold mb-2"),

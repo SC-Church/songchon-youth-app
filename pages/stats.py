@@ -22,10 +22,11 @@ def layout(**_):
     dept = auth.current_dept_id(u)
     if not dept:
         return ui.page("출석 통계", ui.no_dept())
-    t = sv.today()
-    return ui.page("출석 통계", dbc.Row([
-        dbc.Col(dbc.Input(id="st-start", type="date", value=f"{t.year}-01-01"), xs=6, md=3),
-        dbc.Col(dbc.Input(id="st-end", type="date", value=t.isoformat()), xs=6, md=3),
+    year = auth.current_year()
+    start, end = sv.year_range(dept, year)
+    return ui.page(f"{year}학년도 출석 통계", dbc.Row([
+        dbc.Col(dbc.Input(id="st-start", type="date", value=start), xs=6, md=3),
+        dbc.Col(dbc.Input(id="st-end", type="date", value=end), xs=6, md=3),
         dbc.Col(dbc.Select(id="st-class", options=ui.opts(auth.visible_classes(u, dept), empty="전체 반"), value=""), xs=12, md=3),
     ], className="g-2 mb-3"), html.Div(id="st-body"), dcc.Download(id="st-dl"),
         actions=[dbc.Button([html.I(className="bi bi-file-earmark-excel me-1"), "엑셀(출석부)"], id="st-export",
@@ -99,4 +100,4 @@ def export(n, start, end, cid):
         else:
             pd.DataFrame({"안내": ["기간 내 출석 기록이 없습니다."]}).to_excel(xw, index=False)
     sv.audit(u, "출석통계 내보내기", "attendance", "", f"{start}~{end}")
-    return dcc.send_bytes(buf.getvalue(), f"출석부_{start}_{end}.xlsx")
+    return dcc.send_bytes(buf.getvalue(), f"출석부_{auth.current_year()}학년도_{start}_{end}.xlsx")

@@ -129,3 +129,6 @@ body {
 .cal-day { background: #fffdf8; border: 1px solid #f1eadb; }
 .cal-day:hover { background: #f5efe2; }
 .cal-day.today { outline: 2px solid var(--holy-gold); }
+/* 학년도 선택 */
+.navbar-holy .year-menu > .nav-link { color: var(--holy-gold) !important; font-weight: 700; border: 1px solid rgba(197,160,89,.6);
+  border-radius: 999px; padding: .2rem .7rem; font-size: .85rem; }

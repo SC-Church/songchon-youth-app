@@ -4,6 +4,7 @@
 !.env.example
 local_data/
 청소년부_2027/
+부서/
 *.xlsx
 *.xls
 *.csv

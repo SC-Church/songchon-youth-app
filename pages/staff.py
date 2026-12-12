@@ -12,9 +12,9 @@ from data import store
 dash.register_page(__name__, path="/staff", title="교사 관리", name="교사")
 
 
-def _visible_staff(u, dept):
-    rows = [s for s in store.all("staff")
-            if not s.get("dept_ids") or dept in s["dept_ids"].split(",")]
+def _visible_staff(u, dept, year=None):
+    rows = [s for s in store.all("staff") if auth.in_year(s, year)
+            and (not s.get("dept_ids") or dept in s["dept_ids"].split(","))]
     return sorted(rows, key=lambda s: (list(auth.ROLES).index(s["role"]) if s.get("role") in auth.ROLES else 9, s["name"]))
 
 
@@ -46,7 +46,7 @@ def layout(**_):
                                                                   {"label": "중지(권한 회수)", "value": "N"}], value="Y"), md=4, width=6),
                 ui.field("소속 부서 (비우면 전체 – 관리자용)", dbc.Checklist(id="sf-depts", options=ui.opts(depts), value=[dept],
                                                                   inline=True), md=12),
-                ui.field("담당 반 (현재 부서)", dbc.Checklist(id="sf-classes", options=ui.opts(auth.visible_classes(u, dept)),
+                ui.field(f"담당 반 ({auth.current_year()}학년도 · 현재 부서)", dbc.Checklist(id="sf-classes", options=ui.opts(auth.visible_classes(u, dept)),
                                                           value=[], inline=True), md=12),
                 ui.field("로그인 아이디 (비우면 전화번호)", dbc.Input(id="sf-username", autoComplete="off"), md=4, width=6),
                 ui.field(f"비밀번호 (새로 정할 때만 · 처음엔 {config.INITIAL_PASSWORD})",
@@ -57,7 +57,7 @@ def layout(**_):
         ]), className="mb-3 bg-light")
     else:
         form = dbc.Select(id="sf-id", options=[], style={"display": "none"})
-    return ui.page("교사·교역자 관리", form, html.Div(id="sf-list"),
+    return ui.page(f"{auth.current_year()}학년도 교사·교역자", form, html.Div(id="sf-list"),
                    subtitle="사역을 그만둔 분은 '중지'로 바꾸면 즉시 로그인·열람 권한이 회수됩니다.")
 
 
@@ -111,8 +111,8 @@ def save(n, sid, *vals):
     if username and any(s.get("username") == username and s["id"] != sid for s in store.all("staff")):
         return ui.note(f"이미 사용 중인 아이디입니다: {username}", "danger")
     dept = auth.current_dept_id(u)
-    # 다른 부서 반 배정은 유지하고 현재 부서 반만 교체
-    cur_classes = {c["id"] for c in store.find("classes", dept_id=dept)}
+    # 다른 부서·다른 학년도 반 배정은 유지하고 현재 부서·학년도 반만 교체
+    cur_classes = {c["id"] for c in auth.year_classes(dept)}
     keep = [c for c in (old.get("class_ids") or "").split(",") if c and c not in cur_classes]
     data = {k: (v[k] or "").strip() if isinstance(v[k], str) else v[k] for k in FIELDS}
     data["username"] = username
@@ -121,7 +121,13 @@ def save(n, sid, *vals):
     if u.get("dept_ids"):  # 부서 제한 관리자는 전체 부서 계정을 만들 수 없음
         depts = depts or [dept]
     data["dept_ids"] = ",".join(depts)
-    data["class_ids"] = ",".join(keep + list(v["classes"] or []))
+    data["class_ids"] = ",".join(keep + [c for c in (v["classes"] or []) if c in cur_classes])
+    # 학년도는 상단 메뉴에서 고른 학년도를 따름: 이 학년도 교사 명단에 넣고 다른 학년도는 그대로 둠
+    ys = auth.staff_years(old) if old else []
+    if old and not ys:
+        data["years"] = ""  # 모든 학년도 (관리자 등) 그대로
+    else:
+        data["years"] = ",".join(sorted(set(ys) | {auth.current_year()}))
     if v["password"]:
         if len(v["password"]) < 4:
             return ui.note("비밀번호는 4자 이상으로 정하세요.", "danger")

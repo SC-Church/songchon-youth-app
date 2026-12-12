@@ -30,7 +30,7 @@ def layout(class_id="", **_):
     if auth.class_scope_all(u):
         actions.append(dbc.Button([html.I(className="bi bi-file-earmark-excel me-1"), "엑셀"],
                                   id="stu-export", color="outline-success", size="sm"))
-    return ui.page("학생 명단", dbc.Row([
+    return ui.page(f"{auth.current_year()}학년도 학생 명단", dbc.Row([
         dbc.Col(dbc.Input(id="stu-q", placeholder="이름·학교·전화 검색", debounce=True), xs=12, md=4),
         dbc.Col(dbc.Select(id="stu-class", options=ui.opts(classes, empty="전체 반") + [{"label": "반 미배정", "value": "_none"}],
                            value=class_id or ""), xs=6, md=4),
@@ -96,7 +96,7 @@ def export(n):
         r["class"] = cn.get(s.get("class_id"), "")
         rows.append(r)
     df = pd.DataFrame(rows, columns=list(EXPORT_COLS)).rename(columns=EXPORT_COLS)
-    sv.audit(u, "학생명단 내보내기", "students", "", f"{len(rows)}명")
+    sv.audit(u, "학생명단 내보내기", "students", "", f"{auth.current_year()}학년도 {len(rows)}명")
     buf = io.BytesIO()
     df.to_excel(buf, index=False)
-    return dcc.send_bytes(buf.getvalue(), f"학생명단_{sv.today().isoformat()}.xlsx")
+    return dcc.send_bytes(buf.getvalue(), f"학생명단_{auth.current_year()}학년도_{sv.today().isoformat()}.xlsx")

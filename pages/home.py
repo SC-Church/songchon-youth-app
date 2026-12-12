@@ -26,7 +26,7 @@ def layout(**_):
     cards = []
     if auth.has(u, "students"):
         students = sv.visible_students(u, dept)
-        class_ids = None if auth.class_scope_all(u) else auth.my_class_ids(u)
+        class_ids = {c["id"] for c in auth.visible_classes(u, dept, include_inactive=True)}
         weekly = sv.weekly_summary(dept, class_ids, 12)
         last = weekly[-1] if weekly else None
         alerts = sv.absence_alerts(students)
@@ -79,7 +79,7 @@ def layout(**_):
            for p in plans] or [html.Div("등록된 일정이 없습니다.", className="text-muted small")])]),
         className="mb-3 shadow-sm"))
     if auth.has(u, "budget_all"):
-        y = str(sv.today().year)
+        y = auth.current_year()
         budget = sum(sv.to_int(b["amount"]) for b in store.find("budget_items", dept_id=dept, year=y))
         spent = sum(sv.to_int(e["amount"]) for e in store.find("expenses", dept_id=dept, year=y) if e["status"] == "승인")
         pending = len([e for e in store.find("expenses", dept_id=dept) if e["status"] == "요청"])
@@ -92,7 +92,7 @@ def layout(**_):
     hero = html.Div(html.Div([
         html.Div(auth.ROLES.get(u["role"], ""), className="role"),
         html.H2(f"안녕하세요, {u['name']}님"),
-        html.Div(sv.today().strftime("%Y년 %m월 %d일"), className="small", style={"opacity": .85}),
+        html.Div(sv.today().strftime("%Y년 %m월 %d일") + f" · {auth.current_year()}학년도", className="small", style={"opacity": .85}),
         html.Div(["너는 마음을 다하여 여호와를 신뢰하고 네 명철을 의지하지 말라. 너는 범사에 그를 인정하라 그리하면 네 길을 지도하시리라", html.Small("잠언 3장 5~6절")], className="verse"),
     ], className="hero-inner"), className="hero")
     return html.Div([hero, *children], className="page")

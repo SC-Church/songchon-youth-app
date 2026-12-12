@@ -23,9 +23,11 @@ def layout(class_id=None, date=None, **_):
         return ui.page("출석체크", ui.no_dept())
     classes = auth.visible_classes(u, dept)
     if not classes:
-        return ui.page("출석체크", dbc.Alert("담당 반이 없습니다. 관리자에게 반 배정을 요청하세요.", color="info"))
+        return ui.page("출석체크", dbc.Alert(f"{auth.current_year()}학년도에 담당 반이 없습니다. 상단에서 학년도를 확인하거나 "
+                                             "관리자에게 반 배정을 요청하세요.", color="info"))
     cid = class_id if class_id in {c["id"] for c in classes} else classes[0]["id"]
-    d = date or sv.last_service_day().isoformat()
+    year = auth.current_year()
+    d = date or sv.default_date(year)
     controls = dbc.Row([
         dbc.Col(dbc.Input(id="att-date", type="date", value=d), xs=6, md=3),
         dbc.Col(dbc.Select(id="att-class", options=ui.opts(classes), value=cid), xs=6, md=4),
@@ -49,7 +51,8 @@ def layout(class_id=None, date=None, **_):
                    dbc.Button([html.I(className="bi bi-save me-1"), "저장"], id="att-save2", color="primary",
                               className="w-100 mt-2 mb-3", disabled=not auth.has(u, "attendance")),
                    *extra,
-                   actions=[dbc.Button("새친구 등록", href="/newcomers", color="outline-primary", size="sm")])
+                   actions=[dbc.Button("새친구 등록", href="/newcomers", color="outline-primary", size="sm")],
+                   subtitle=f"{year}학년도 반 기준")
 
 
 def _row(s, rec, editable):
