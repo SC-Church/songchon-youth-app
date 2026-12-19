@@ -134,6 +134,20 @@ def attendance_on(date_str, class_id=None, dept_id=None):
     return rows
 
 
+def attendance_dates(dept_id, year):
+    """그 학년도 반에 출석 기록이 있는 날짜 (오름차순)"""
+    import auth
+    cids = {c["id"] for c in auth.year_classes(dept_id, year)}
+    return sorted({r["date"] for r in store.all("attendance") if r["class_id"] in cids})
+
+
+def attendance_grid(student_ids, dates):
+    """출석표용: {(학생 id, 날짜): 출석 기록}"""
+    dates = set(dates)
+    return {(r["student_id"], r["date"]): r for r in store.all("attendance")
+            if r["student_id"] in student_ids and r["date"] in dates}
+
+
 def save_attendance(user, date_str, dept_id, class_id, marks):
     """marks: {student_id: (status, reason)} — 같은 날짜 기록이 있으면 수정, 없으면 추가"""
     existing = {r["student_id"]: r for r in store.find("attendance", date=date_str)}

@@ -51,7 +51,9 @@ def layout(class_id=None, date=None, **_):
                    dbc.Button([html.I(className="bi bi-save me-1"), "저장"], id="att-save2", color="primary",
                               className="w-100 mt-2 mb-3", disabled=not auth.has(u, "attendance")),
                    *extra,
-                   actions=[dbc.Button("새친구 등록", href="/newcomers", color="outline-primary", size="sm")],
+                   actions=[dbc.Button([html.I(className="bi bi-table me-1"), "출석표"], href="/attendance/table",
+                                       color="outline-primary", size="sm"),
+                            dbc.Button("새친구 등록", href="/newcomers", color="outline-primary", size="sm")],
                    subtitle=f"{year}학년도 반 기준")
 
 
