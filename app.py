@@ -231,6 +231,7 @@ def report_print():
 NAV = [
     ("/", "홈", "bi-house", None),
     ("/attendance", "출석체크", "bi-check2-square", "attendance"),
+    ("/attendance/table", "출석표", "bi-table", "attendance_view"),
     ("/report", "예배보고서", "bi-file-earmark-text", "report"),
     ("/sermons", "설교", "bi-book", "sermons"),
     ("/students", "학생", "bi-people", "students"),

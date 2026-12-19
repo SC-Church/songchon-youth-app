@@ -132,3 +132,19 @@ body {
 /* 학년도 선택 */
 .navbar-holy .year-menu > .nav-link { color: var(--holy-gold) !important; font-weight: 700; border: 1px solid rgba(197,160,89,.6);
   border-radius: 999px; padding: .2rem .7rem; font-size: .85rem; }
+/* 출석표: 행=학생, 열=날짜. 이름 칸은 가로로 넘겨도 고정 */
+.att-scroll { overflow-x: auto; }
+.att-table { border-collapse: separate; border-spacing: 2px; font-size: .85rem; }
+.att-table th, .att-table td { min-width: 52px; height: 30px; padding: 2px 4px; text-align: center; white-space: nowrap; border-radius: 4px; }
+.att-table thead th { color: var(--holy-navy); font-weight: 600; }
+.att-table .att-name { position: sticky; left: 0; z-index: 1; min-width: 84px; text-align: left; background: #fff; border-radius: 0; }
+.att-table tfoot td, .att-table tfoot th { color: #5b6b80; font-weight: 600; }
+.att-mark { display: inline-block; width: 24px; height: 22px; line-height: 22px; margin-right: 4px; text-align: center; border-radius: 4px; }
+.att-legend > span { display: inline-block; margin-bottom: 4px; }
+.st-present { background: #198754; color: #fff; }
+.st-absent { background: #dc3545; color: #fff; }
+.st-late { background: #ffc107; color: #000; }
+.st-online { background: #0dcaf0; color: #000; }
+.st-etc { background: #6c757d; color: #fff; }
+.st-none { background: #e3e7ee; }
+.att-mark.st-none { vertical-align: bottom; }
