@@ -132,3 +132,8 @@ body {
 /* 학년도 선택 */
 .navbar-holy .year-menu > .nav-link { color: var(--holy-gold) !important; font-weight: 700; border: 1px solid rgba(197,160,89,.6);
   border-radius: 999px; padding: .2rem .7rem; font-size: .85rem; }
+
+/* 예산 집행 내역 표 */
+.expense-table th, .expense-table td { white-space: nowrap; vertical-align: middle; }
+.expense-table th:nth-child(5), .expense-table td:nth-child(5) { text-align: right; }
+.expense-table .expense-title { white-space: normal; min-width: 160px; }

@@ -206,6 +206,23 @@ def report_print():
     return rp.render(dept_name, services.report_data(dept, d, auth.current_year()))
 
 
+@server.route("/budget/print")
+def budget_print():
+    """결산 세부내역서 인쇄(PDF 저장)용 페이지"""
+    import services
+    import settlement_print
+    u = auth.current_user()
+    if not auth.has(u, "budget_all"):
+        return flask.Response("권한이 없습니다", status=403)
+    dept = auth.current_dept_id(u)
+    year = flask.request.args.get("year") or auth.current_year()
+    if not dept or not auth.valid_year(year):
+        return flask.Response("연도가 올바르지 않습니다", status=400)
+    dept_name = (store.get("departments", dept) or {}).get("name", "")
+    services.audit(u, "결산서출력", "expenses", "", year)
+    return settlement_print.render(dept_name, services.settlement_data(dept, year))
+
+
 # ---------------------------------------------------------------- 화면 틀
 NAV = [
     ("/", "홈", "bi-house", None),

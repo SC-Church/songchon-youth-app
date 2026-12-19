@@ -43,13 +43,13 @@ TABLES = {
     # 자료실 (파일)
     "documents": ["id", "dept_id", "year", "title", "category", "file_id",
                   "file_name", "share_officer", "uploaded_by", "note", "created_at"],
-    # 예산 항목
+    # 예산 항목 (category = 결산서의 구분, name = 세부항목, event_date = 행사 일시: 자유 입력)
     "budget_items": ["id", "dept_id", "year", "category", "name", "amount",
-                     "note", "created_at"],
-    # 예산 집행
+                     "note", "created_at", "event_date"],
+    # 예산 집행 (kind = 결산서의 세부내역: EXPENSE_KINDS, 행사가 아니면 빈칸)
     "expenses": ["id", "dept_id", "year", "date", "item_id", "title", "amount",
                  "participants", "content", "receipt_file_id", "status",
-                 "requested_by", "approved_by", "approved_at", "note", "created_at"],
+                 "requested_by", "approved_by", "approved_at", "note", "created_at", "kind"],
     # 주일 예배 보고서 (부서·날짜별 1건) — 본문/제목/설교문은 '설교' 화면에서 등록
     "reports": ["id", "dept_id", "date", "prayer", "preacher", "scripture", "sermon_title",
                 "sermon_text", "sermon_file_id", "sermon_file_name", "notes", "events",
@@ -82,6 +82,7 @@ STUDENT_STATUS = ["재적", "새친구", "휴면", "졸업", "이동"]
 VISIT_METHODS = ["전화", "문자", "방문", "만남", "기타"]
 NEWCOMER_STAGES = ["등록", "정착중", "정착완료", "반배정완료", "중단"]
 EXPENSE_STATUS = ["요청", "승인", "반려"]
+EXPENSE_KINDS = {"임대비": "차량, 숙소 등", "행사비": "물품구입, 식사, 간식 등", "기타": ""}  # 결산서 세부내역: 설명
 PLAN_CATEGORIES = ["예배", "행사", "수련회", "교육", "봉사", "기타"]
 DOC_CATEGORIES = ["연간계획", "공과/교안", "행사자료", "회의록", "양식", "기타"]
 GROUP_KINDS = ["임원", "예배팀", "찬양팀", "기타"]
