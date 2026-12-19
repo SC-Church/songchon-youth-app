@@ -102,11 +102,32 @@ input{{font-size:16px!important}} .form-control:focus{{border-color:var(--gold);
 <form method="post"><input type="hidden" name="next" value="{next}">
 <div class="mb-3"><label class="form-label small">아이디</label><input class="form-control" name="username" autocomplete="username" required autofocus></div>
 <div class="mb-3"><label class="form-label small">비밀번호</label><input class="form-control" type="password" name="password" autocomplete="current-password" required></div>
+<div class="form-check mb-3"><input class="form-check-input" type="checkbox" id="remember" checked>
+<label class="form-check-label small" for="remember">이 기기에 아이디·비밀번호 저장 <span class="text-muted">(공용 기기에서는 꺼주세요)</span></label></div>
 <button class="btn btn-holy w-100 py-2">로그인</button></form>
 <div class="guide"><div>· 아이디: 교사 명단에 등록된 <b>휴대폰 번호</b> (숫자만, 예: 01012345678)</div>
 <div>· 초기 비밀번호: <b>1225</b></div>
 <div>· 처음 로그인한 뒤 <b>내 정보</b>에서 비밀번호를 꼭 바꿔주세요.</div></div></div>
-<div class="foot">SONGCHON PRESBYTERIAN CHURCH</div></div></body></html>"""
+<div class="foot">SONGCHON PRESBYTERIAN CHURCH</div></div>{js}</body></html>"""
+
+# 아이디·비밀번호 저장: 서버로는 보내지 않고 그 기기의 브라우저(localStorage)에만 둡니다.
+# 로그인에 실패하면(.alert-danger) 틀린 비밀번호가 다시 채워지지 않도록 비밀번호만 지웁니다.
+LOGIN_JS = """<script>
+(function () {
+  var KEY = "login_saved", form = document.querySelector("form"),
+      box = document.getElementById("remember"), saved = {};
+  function put(v) { try { localStorage.setItem(KEY, JSON.stringify(v)); } catch (e) {} }
+  try { saved = JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) {}
+  if (saved.off) box.checked = false;
+  if (document.querySelector(".alert-danger") && saved.password) { delete saved.password; put(saved); }
+  if (saved.username) form.username.value = saved.username;
+  if (saved.password) form.password.value = saved.password;
+  box.addEventListener("change", function () { if (!box.checked) put({off: 1}); });
+  form.addEventListener("submit", function () {
+    put(box.checked ? {username: form.username.value.trim(), password: form.password.value} : {off: 1});
+  });
+})();
+</script>"""
 
 
 @server.route("/login", methods=["GET", "POST"])
@@ -136,7 +157,7 @@ def login():
             msg = "아이디 또는 비밀번호가 올바르지 않습니다."
     return LOGIN_HTML.format(title=escape(config.APP_TITLE), css="/assets/00_bootstrap.min.css",
                              msg=f'<div class="alert alert-danger small">{escape(msg)}</div>' if msg else "",
-                             next=escape(nxt))
+                             next=escape(nxt), js=LOGIN_JS)
 
 
 @server.route("/logout")
