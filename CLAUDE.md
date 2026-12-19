@@ -20,7 +20,7 @@ There is no test suite, linter or build step.
 
 **Backend selection:** `DATA_BACKEND` defaults to `supabase` if `SUPABASE_DB_URL` is set, else `gsheets` if `GOOGLE_SHEET_ID` is set, else `local`. The local `.env` points at the production Supabase project, so `python app.py` edits real data.
 
-**Local demo mode:** with neither set, `DATA_BACKEND` is `local` and sample data is seeded into `local_data/db.json`. The current `local_data/` holds the real 2027 청소년부 roster imported with `tools/import_students_xlsx.py <year> <xlsx>` and `tools/import_staff_xlsx.py <year> <xlsx>` (source files live under `부서/<부서>/<year>/`): usernames are staff phone numbers (digits only) and the initial password is `1225`. Deleting `local_data/` reseeds demo data instead (`admin`, `head`, `teacher1`, `account`, `officer`, password `1234`).
+**Local demo mode:** with neither set, `DATA_BACKEND` is `local` and sample data is seeded into `local_data/db.json`. The current `local_data/` holds the real 2027 청소년부 roster imported with `tools/import_students_xlsx.py <year> <xlsx>` and `tools/import_staff_xlsx.py <year> <xlsx>` (source files live under `부서/<부서>/<year>/`): usernames are staff phone numbers (digits only) and the initial password is `1225`. Deleting `local_data/` reseeds demo data instead (`admin`, `head`, `teacher1`, `account`, `officer`, `worship`, password `1234`).
 
 ## Architecture
 
@@ -28,11 +28,11 @@ There is no test suite, linter or build step.
 
 **Pages.** Each file in `pages/` calls `dash.register_page(...)` and defines `layout(**kwargs)`, which runs per request. Each layout starts by checking permissions itself: `u = auth.current_user()`, then `auth.has(u, perm)`, otherwise it returns `ui.denied()`. Callbacks use `@callback` and must also recheck permissions, because the login hook only guarantees that a user is logged in. Menu entries and their required permission are listed in `NAV` in `app.py`. `suppress_callback_exceptions=True` is set because components exist only on some pages.
 
-**Authorization (`auth.py`).** Roles are fixed (`admin`, `head`, `teacher`, `assistant`, `accountant`, `officer`, `viewer`), and `PERMS` maps permission names to role sets. Authorization has two scopes:
+**Authorization (`auth.py`).** Roles are fixed (`admin`, `head`, `teacher`, `assistant`, `accountant`, `officer`, `worship`, `viewer`), and `PERMS` maps permission names to role sets. Authorization has two scopes:
 - **Department:** `staff.dept_ids` is a comma-separated list. If it is empty, `admin`, `head` and `viewer` see all departments; other roles see none.
 - **Class:** `teacher` and `assistant` are limited to the classes in `staff.class_ids` (see `visible_classes`, `can_view_student`, `can_attend_class`).
 
-File access (`bootstrap.file_allowed`) works out who may see a file from where it is referenced: a student photo, an expense receipt, or a document (`officer` sees only `share_officer=Y`).
+File access (`bootstrap.file_allowed`) works out who may see a file from where it is referenced: a student photo, an expense receipt, or a document (`officer`/`worship` accounts see only `share_officer=Y`), or a team file (`auth.can_view_group`).
 
 **Data layer (`data/`).** All code goes through `from data import store`, a lazy proxy to one store instance. Use only the `BaseStore` interface: `all/get/find/insert(_many)/update(_many)/delete(_many)/setting/set_setting/save_file/read_file/refresh`.
 - `schema.py` `TABLES` is the single source of truth for tables and columns, plus `DEFAULT_SETTINGS` and the enum lists (status values are Korean strings such as `출석`, `재적`). **Every value is stored as a string**, including numbers (`sort`, `amount`) and flags (`active`/`share_officer` are `"Y"`/`"N"`). Convert with `services.to_int` and similar helpers.
@@ -43,6 +43,8 @@ File access (`bootstrap.file_allowed`) works out who may see a file from where i
 - Ids are 12-character hex strings (`new_id()`). `created_at` is filled in automatically when the table has that column.
 
 **School year (학년도).** The navbar year menu sets `session["year"]` via `/year/<y>`; `auth.current_year()` falls back to `auth.default_year()` (latest year with classes, up to next year). `classes` and `students` carry `year`; each school year has its own class rows and its own copy of each student row (`students.prev_id` links to last year's row, see `services.linked_students`). `staff.years` lists the years someone serves (empty = all years). Always read classes via `auth.year_classes`/`visible_classes` and students via `services.year_students`/`visible_students`, and set `year` on every new class or student. Attendance, visits, newcomers and reports are scoped through those year-specific class/student rows, not by date. `services.start_year` copies classes/students/teacher assignments into a new year (부서·반 page). Photos are shared across a student's year rows, so delete them only with `services.delete_photo_if_unused`.
+
+**Teams (임원팀·예배팀).** `/officers` and `/worship` are thin pages over the shared `team_ui.py`. Both show rows of `groups`; `auth.group_team(g)` maps `kind == "임원"` to `officers` and every other kind to `worship`. Meetings (`team_meetings`), files (`team_files`) and attendance (`team_attendance`) are keyed by `group_id` + `date`, separate from Sunday `attendance`. Check `auth.can_view_group` to read and `auth.can_run_group` to write (full roles, the matching account role, staff whose `ministry` names the team, or staff in `group_members`). Managing groups and members needs `groups_edit`.
 
 **Business logic (`services.py`).** Attendance save and query; absence streaks and alerts (`absence_info`, thresholds come from settings); class move, merge and promotion (each records `class_history`, and can optionally rewrite past `attendance.class_id` so per-class stats follow the move); statistics; newcomer settlement progress; purging personal data after the retention period; image shrinking and upload saving; and `audit()`, which writes to `audit_log`. Call `sv.audit(...)` when you add a feature that views, changes or exports student personal data.
 

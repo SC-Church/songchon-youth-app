@@ -29,7 +29,7 @@ log = logging.getLogger(__name__)
 
 SCHEMA = "app"
 KIND_FOLDERS = {"photo": "photo", "staff_photo": "staff_photo", "receipt": "receipt",
-                "document": "document", "sermon": "sermon", "backup": "backup", "etc": "etc"}
+                "document": "document", "sermon": "sermon", "team": "team", "backup": "backup", "etc": "etc"}
 SIGNED_URL_SECONDS = 3600
 
 

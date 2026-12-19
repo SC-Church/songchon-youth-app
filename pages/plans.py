@@ -58,7 +58,7 @@ def layout(**_):
                  ui.field("분류", dbc.Select(id="dc-cat", options=ui.list_opts(DOC_CATEGORIES), value="기타"), md=3, width=6),
                  ui.field("연도", dbc.Input(id="dc-year", value=str(y)), md=2, width=6),
                  ui.field("메모", dbc.Input(id="dc-note"), md=12)]),
-        dbc.Checkbox(id="dc-share", label="임원에게 공유", value=False, className="mb-2"),
+        dbc.Checkbox(id="dc-share", label="임원·예배팀원 계정에 공유", value=False, className="mb-2"),
         ui.upload("dc-file", "파일 선택 (PDF·한글·엑셀·사진 등)"), html.Div(id="dc-fname", className="small text-muted mt-1"),
         dbc.Button("올리기", id="dc-add", size="sm", color="primary", className="mt-2"),
     ]), className="mb-3 bg-light") if auth.has(u, "docs_upload") else None
@@ -88,7 +88,7 @@ def render(year, _):
                      if can_edit else ""])
     plan_view = ui.table(["날짜", "구분", "제목", "내용", ""], prow) if prow else dbc.Alert("등록된 일정이 없습니다.", color="light")
     docs = [d for d in store.find("documents", dept_id=dept) if d.get("year") == year]
-    if u["role"] == "officer":
+    if auth.is_member_role(u):
         docs = [d for d in docs if d.get("share_officer") == "Y"]
     docs.sort(key=lambda d: d.get("created_at", ""), reverse=True)
     drow = []
