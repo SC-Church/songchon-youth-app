@@ -128,7 +128,7 @@ def main(year, path):
                 store.delete_file(st["photo_file_id"])
             except Exception as e:  # 사진 삭제 실패는 무시
                 print("사진 삭제 실패:", st["photo_file_id"], e)
-    for table in ("attendance", "visits", "newcomers", "class_history", "group_members"):
+    for table in ("attendance", "visits", "newcomers", "class_history", "group_members", "team_attendance"):
         ids = [r["id"] for r in store.all(table) if r.get("student_id") in sids]
         if ids:
             store.delete_many(table, ids)

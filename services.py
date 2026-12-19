@@ -102,6 +102,9 @@ def shrink_image(content, max_side=1280, quality=82):
         from PIL import Image, ImageOps
         img = Image.open(io.BytesIO(content))
         img = ImageOps.exif_transpose(img)
+        if img.mode in ("RGBA", "LA", "PA") or "transparency" in img.info:  # 투명 배경(악보 등)은 흰색으로
+            img = img.convert("RGBA")
+            img = Image.alpha_composite(Image.new("RGBA", img.size, "white"), img)
         if img.mode not in ("RGB", "L"):
             img = img.convert("RGB")
         img.thumbnail((max_side, max_side))
@@ -112,12 +115,12 @@ def shrink_image(content, max_side=1280, quality=82):
         return content, None
 
 
-def save_upload(contents, filename, kind, image=False):
+def save_upload(contents, filename, kind, image=False, max_side=1280):
     content, mime = decode_upload(contents)
     if len(content) > config.MAX_UPLOAD_MB * 1024 * 1024:
         raise ValueError(f"파일이 너무 큽니다 (최대 {config.MAX_UPLOAD_MB}MB)")
     if image or (mime or "").startswith("image/"):
-        small, m2 = shrink_image(content)
+        small, m2 = shrink_image(content, max_side)
         if m2:
             content, mime = small, m2
             filename = filename.rsplit(".", 1)[0] + ".jpg"
@@ -261,6 +264,97 @@ def student_stats(student_ids, start, end):
             res[r["student_id"]][r["status"]] += 1
             res[r["student_id"]]["total"] += 1
     return res
+
+
+# ---------------- 임원팀·예배팀 모임 ----------------
+def group_people(g, date_str=None):
+    """그룹 구성원 [{key, kind, person, position, member_id}]. key = 's:학생id' 또는 't:교사id'
+
+    date_str 을 주면 그날 출석 대상: 졸업·이동한 학생과 중지된 교사는 빼고, 그날 기록이 있는 사람은
+    지금 구성원이 아니어도 넣음 (member_id 가 빈 값)
+    """
+    students = {s["id"]: s for s in store.find("students", dept_id=g["dept_id"])}
+    staff = {s["id"]: s for s in store.all("staff")}
+
+    def entry(r, position="", member_id=""):
+        kind, pid = ("s", r["student_id"]) if r.get("student_id") else ("t", r.get("staff_id"))
+        return {"key": f"{kind}:{pid}", "kind": kind, "person": (students if kind == "s" else staff).get(pid) or {},
+                "position": position, "member_id": member_id}
+
+    out = [entry(m, m.get("position", ""), m["id"]) for m in store.find("group_members", group_id=g["id"])]
+    if date_str is None:
+        return out
+    recs = team_attendance_on(g["id"], date_str)
+    uniq = {}
+    for p in out:
+        x = p["person"]
+        if p["key"] in recs or (x and x.get("status") not in ("졸업", "이동") and x.get("active") != "N"):
+            uniq.setdefault(p["key"], p)
+    for k, r in recs.items():
+        uniq.setdefault(k, entry(r))
+    return list(uniq.values())
+
+
+def person_key(r):
+    return "s:" + r["student_id"] if r.get("student_id") else "t:" + (r.get("staff_id") or "")
+
+
+def team_attendance_on(group_id, date_str):
+    return {person_key(r): r for r in store.find("team_attendance", group_id=group_id, date=date_str)}
+
+
+def save_team_attendance(user, g, date_str, marks):
+    """marks: {key: (status, reason)} — 화면에 있던 사람 중 구성원(또는 그날 기록이 있는 사람)만 저장"""
+    allowed = {p["key"] for p in group_people(g, date_str)}
+    old = team_attendance_on(g["id"], date_str)
+    ts = now_str()
+    ins, upd = [], []
+    for key, (status, reason) in marks.items():
+        if not status or key not in allowed:
+            continue
+        ch = {"status": status, "reason": (reason or "").strip()}
+        r = old.get(key)
+        if r:
+            if any(r[k] != v for k, v in ch.items()):
+                upd.append((r["id"], {**ch, "checked_by": user["name"], "updated_at": ts}))
+        else:
+            kind, pid = key.split(":", 1)
+            ins.append({"group_id": g["id"], "date": date_str, "student_id" if kind == "s" else "staff_id": pid,
+                        **ch, "checked_by": user["name"], "updated_at": ts})
+    store.insert_many("team_attendance", ins)
+    store.update_many("team_attendance", upd)
+    audit(user, "팀출석저장", "team_attendance", g["id"], f"{g['name']} {date_str} 신규 {len(ins)} 수정 {len(upd)}")
+    return len(ins), len(upd)
+
+
+def team_meeting(group_id, date_str):
+    rows = store.find("team_meetings", group_id=group_id, date=date_str)
+    return rows[0] if rows else None
+
+
+def save_team_meeting(user, g, date_str, changes):
+    changes = {**changes, "updated_by": user["name"], "updated_at": now_str()}
+    m = team_meeting(g["id"], date_str)
+    if m:
+        store.update("team_meetings", m["id"], changes)
+    else:
+        store.insert("team_meetings", {"group_id": g["id"], "date": date_str, **changes})
+    audit(user, "팀모임저장", "team_meetings", g["id"], f"{g['name']} {date_str}")
+
+
+def team_dates(group_id):
+    """모임 내용·자료·출석 중 하나라도 있는 날짜 (최근 날짜부터)"""
+    return sorted({r["date"] for t in ("team_meetings", "team_files", "team_attendance")
+                   for r in store.find(t, group_id=group_id)}, reverse=True)
+
+
+def delete_team_meeting(user, g, date_str):
+    """그날 모임의 내용·자료 파일·출석을 모두 삭제"""
+    for f in store.find("team_files", group_id=g["id"], date=date_str):
+        store.delete_file(f["file_id"])
+    for t in ("team_files", "team_attendance", "team_meetings"):
+        store.delete_many(t, [r["id"] for r in store.find(t, group_id=g["id"], date=date_str)])
+    audit(user, "팀모임삭제", "team_meetings", g["id"], f"{g['name']} {date_str}")
 
 
 # ---------------- 반 이동 / 합치기 / 나누기 / 진급 ----------------

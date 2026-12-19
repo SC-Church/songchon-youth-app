@@ -13,10 +13,12 @@ ROLES = OrderedDict([
     ("assistant", "부담임·보조교사"),
     ("accountant", "회계"),
     ("officer", "임원"),
+    ("worship", "예배팀원"),
     ("viewer", "교역자 조회"),
 ])
 FULL = {"admin", "head"}
 ALL = set(ROLES)
+MEMBER_ROLES = {"officer", "worship"}
 
 PERMS = {
     "students": {"admin", "head", "teacher", "assistant", "viewer"},
@@ -28,8 +30,9 @@ PERMS = {
     "classes_manage": FULL,
     "staff_view": {"admin", "head", "viewer"},
     "staff_manage": FULL,
-    "groups": {"admin", "head", "teacher", "assistant", "officer", "viewer"},
-    "groups_edit": FULL,
+    "officers": {"admin", "head", "teacher", "assistant", "officer", "viewer"},             # 임원팀 화면
+    "worship": {"admin", "head", "teacher", "assistant", "officer", "worship", "viewer"},   # 예배팀 화면
+    "groups_edit": FULL,      # 팀 만들기·구성원 관리 (모임·출석 입력은 can_run_group)
     "plans": ALL,
     "plans_edit": FULL,
     "docs": ALL,
@@ -75,6 +78,11 @@ def current_user():
 
 def has(user, perm):
     return bool(user) and user.get("role") in PERMS.get(perm, set())
+
+
+def is_member_role(user):
+    """임원·예배팀원 계정 (주로 학생): 연락처는 안 보이고, 자료실은 공유된 자료만"""
+    return bool(user) and user.get("role") in MEMBER_ROLES
 
 
 def is_full(user):
@@ -201,3 +209,27 @@ def can_attend_class(user, class_id):
     if not c or c.get("dept_id") not in allowed_dept_ids(user):
         return False
     return is_full(user) or class_id in my_class_ids(user)
+
+
+# ---------------- 임원팀·예배팀 ----------------
+def group_team(g):
+    """그룹이 나오는 화면(= 조회 권한 이름)"""
+    return "officers" if (g or {}).get("kind") == "임원" else "worship"
+
+
+def can_view_group(user, g):
+    return bool(g) and has(user, group_team(g)) and g.get("dept_id") in allowed_dept_ids(user)
+
+
+def can_run_group(user, g):
+    """모임 계획·결과, 자료, 출석을 입력할 수 있는지:
+    전도사·부장, 그 팀 계정(임원/예배팀원), 사역란(staff.ministry)에 그 팀이 적힌 사람, 그룹 구성원으로 등록된 교사"""
+    if not can_view_group(user, g) or user.get("role") == "viewer":
+        return False
+    team = group_team(g)
+    if is_full(user) or user.get("role") == {"officers": "officer", "worship": "worship"}[team]:
+        return True
+    words = ("임원",) if team == "officers" else ("예배팀", "찬양팀")
+    if any(w in (user.get("ministry") or "") for w in words):
+        return True
+    return any(m.get("staff_id") == user["id"] for m in store.find("group_members", group_id=g["id"]))

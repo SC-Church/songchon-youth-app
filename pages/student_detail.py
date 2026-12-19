@@ -249,6 +249,7 @@ def delete(n, sid):
     store.delete_many("visits", [r["id"] for r in store.find("visits", student_id=sid)])
     store.delete_many("newcomers", [r["id"] for r in store.find("newcomers", student_id=sid)])
     store.delete_many("group_members", [r["id"] for r in store.find("group_members", student_id=sid)])
+    store.delete_many("team_attendance", [r["id"] for r in store.find("team_attendance", student_id=sid)])
     store.delete("students", sid)
     sv.delete_photo_if_unused(s.get("photo_file_id"))
     sv.audit(u, "학생삭제", "students", sid, s["name"])

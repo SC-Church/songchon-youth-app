@@ -257,7 +257,8 @@ NAV = [
     ("/stats", "통계", "bi-bar-chart", "stats"),
     ("/classes", "부서·반", "bi-diagram-3", "classes_manage"),
     ("/staff", "교사", "bi-person-badge", "staff_view"),
-    ("/groups", "임원·예배팀", "bi-stars", "groups"),
+    ("/officers", "임원팀", "bi-stars", "officers"),
+    ("/worship", "예배팀", "bi-music-note-beamed", "worship"),
     ("/plans", "일정·자료", "bi-calendar3", "docs"),
     ("/budget", "예산", "bi-cash-coin", "budget"),
     ("/admin", "설정", "bi-gear", "admin"),
@@ -300,9 +301,10 @@ def serve_layout():
         dbc.Collapse(dbc.Nav(links + [user_menu], navbar=True, className="ms-auto"),
                      id="nav-collapse", navbar=True, is_open=False),
     ], fluid=True), color=None, dark=True, sticky="top", expand="lg", className="navbar-holy")
+    bottom_hrefs = BOTTOM + {"officer": ["/officers"], "worship": ["/worship"]}.get(u["role"], [])
     bottom = html.Div([html.A([html.I(className=f"bi {ic}"), label], href=href, id=f"bn-{i}")
                        for i, (href, label, ic, perm) in enumerate(NAV)
-                       if href in BOTTOM and (perm is None or auth.has(u, perm))], className="bottom-nav")
+                       if href in bottom_hrefs and (perm is None or auth.has(u, perm))], className="bottom-nav")
     return html.Div([dcc.Location(id="url"), navbar,
                      dbc.Container(dash.page_container, fluid="lg"), bottom])
 

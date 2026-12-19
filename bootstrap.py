@@ -34,12 +34,15 @@ def file_allowed(user, file_id):
             return auth.has(user, "budget_all") or e.get("requested_by") == user["name"]
     for d in store.all("documents"):
         if d.get("file_id") == file_id:
-            if user.get("role") == "officer":
+            if auth.is_member_role(user):
                 return d.get("share_officer") == "Y"
             return auth.has(user, "docs")
     for r in store.all("reports"):
         if r.get("sermon_file_id") == file_id:
             return auth.has(user, "sermons")
+    for f in store.all("team_files"):
+        if f.get("file_id") == file_id:
+            return auth.can_view_group(user, store.get("groups", f.get("group_id")))
     return auth.is_full(user)
 
 
@@ -114,6 +117,8 @@ def seed_demo():
          "position": "집사", "ministry": "회계", "dept_ids": youth["id"]},
         {"name": "한임원", "role": "officer", "username": "officer", "password_hash": pw, "active": "Y",
          "position": "학생회장", "ministry": "임원", "dept_ids": youth["id"]},
+        {"name": "오찬양", "role": "worship", "username": "worship", "password_hash": pw, "active": "Y",
+         "position": "학생", "ministry": "찬양팀", "dept_ids": youth["id"]},
     ])
 
     # 최근 8주 출석 (일부 학생은 연속 결석)

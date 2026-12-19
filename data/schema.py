@@ -37,6 +37,15 @@ TABLES = {
     "groups": ["id", "dept_id", "year", "name", "kind", "note", "created_at"],
     "group_members": ["id", "group_id", "student_id", "staff_id", "position",
                       "note", "created_at"],
+    # 팀(그룹) 모임: 그룹·날짜마다 한 줄. qt/songs 는 예배팀에서만 씀
+    "team_meetings": ["id", "group_id", "date", "title", "place", "qt", "songs", "plan", "result",
+                      "updated_by", "updated_at", "created_at"],
+    # 팀 모임 출석 (group_members 처럼 student_id 와 staff_id 중 하나만 채움)
+    "team_attendance": ["id", "group_id", "date", "student_id", "staff_id", "status", "reason",
+                        "checked_by", "updated_at"],
+    # 팀 모임 자료 (QT·악보·회의자료 파일)
+    "team_files": ["id", "group_id", "date", "category", "title", "file_id", "file_name",
+                   "uploaded_by", "created_at"],
     # 연간 계획
     "plans": ["id", "dept_id", "year", "date", "end_date", "title", "category",
               "description", "owner", "status", "created_at"],
@@ -85,4 +94,6 @@ EXPENSE_STATUS = ["요청", "승인", "반려"]
 EXPENSE_KINDS = {"임대비": "차량, 숙소 등", "행사비": "물품구입, 식사, 간식 등", "기타": ""}  # 결산서 세부내역: 설명
 PLAN_CATEGORIES = ["예배", "행사", "수련회", "교육", "봉사", "기타"]
 DOC_CATEGORIES = ["연간계획", "공과/교안", "행사자료", "회의록", "양식", "기타"]
-GROUP_KINDS = ["임원", "예배팀", "찬양팀", "기타"]
+GROUP_KINDS = ["임원", "예배팀", "찬양팀", "기타"]  # '임원'은 임원팀 화면, 나머지는 예배팀 화면에 나옴
+TEAM_FILE_CATEGORIES = {"officers": ["회의자료", "회의록", "사진", "기타"],
+                        "worship": ["악보", "QT", "콘티", "음원", "기타"]}

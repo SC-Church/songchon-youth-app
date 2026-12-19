@@ -154,3 +154,7 @@ body {
 .expense-table th, .expense-table td { white-space: nowrap; vertical-align: middle; }
 .expense-table th:nth-child(5), .expense-table td:nth-child(5) { text-align: right; }
 .expense-table .expense-title { white-space: normal; min-width: 160px; }
+
+/* 메뉴가 많을 때 글자 중간이 아니라 메뉴 단위로 줄바꿈 */
+.navbar-holy .nav-link { white-space: nowrap; }
+@media (min-width: 992px) { .navbar-holy .navbar-nav { flex-wrap: wrap; justify-content: flex-end; } }
