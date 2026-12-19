@@ -148,3 +148,9 @@ body {
 .st-etc { background: #6c757d; color: #fff; }
 .st-none { background: #e3e7ee; }
 .att-mark.st-none { vertical-align: bottom; }
+
+
+/* 예산 집행 내역 표 */
+.expense-table th, .expense-table td { white-space: nowrap; vertical-align: middle; }
+.expense-table th:nth-child(5), .expense-table td:nth-child(5) { text-align: right; }
+.expense-table .expense-title { white-space: normal; min-width: 160px; }

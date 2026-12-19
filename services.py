@@ -760,3 +760,95 @@ def report_data(dept_id, date_str, year=None):
         "offering_total": sum(o["amount"] for o in offering_rows),
         "head": head, "pastor": pastor,
     }
+
+
+# ---------------------------------------------------------------- 예산 결산
+EVENT_WORDS = ("행사", "수련회", "캠프")
+
+
+def budget_data(dept_id, year):
+    """그 해 예산 항목과 집행 내역(날짜순).
+
+    집행의 연도는 사용일 기준이라 다른 해의 항목에 연결된 집행이 있을 수 있습니다.
+    합계에서 빠지지 않도록 그런 항목은 예산액 0, other_year=True 로 함께 돌려줍니다.
+    """
+    items = [b for b in store.find("budget_items", dept_id=dept_id) if b.get("year") == year]
+    exps = sorted([e for e in store.find("expenses", dept_id=dept_id) if e.get("year") == year],
+                  key=lambda e: (e.get("date", ""), e.get("created_at", "")))
+    have = {b["id"] for b in items}
+    for iid in dict.fromkeys(e.get("item_id") for e in exps):
+        if iid not in have:
+            b = store.get("budget_items", iid) or {"id": iid, "name": "항목 없음", "category": "기타", "year": ""}
+            label = f"{b['name']} ({b['year']}년 항목)" if b.get("year") else b["name"]
+            items.append({**b, "name": label, "amount": "0", "other_year": True})
+    items.sort(key=lambda b: (b.get("category", ""), b["name"]))
+    return items, exps
+
+
+def item_event_date(item):
+    """행사 일시: 항목에 적은 값, 없으면 같은 이름의 연간 일정 날짜"""
+    if (item.get("event_date") or "").strip():
+        return item["event_date"].strip()
+    p = next((p for p in store.find("plans", dept_id=item.get("dept_id"), year=item.get("year"))
+              if p.get("title", "").strip() == item["name"].strip() and parse_date(p.get("date"))), None)
+    if not p:
+        return ""
+    end = p.get("end_date")
+    return korean_md(p["date"]) + (f" ~ {korean_md(end)}" if parse_date(end) and end != p["date"] else "")
+
+
+def average_attendance(dept_id, year):
+    """(교사, 학생) 예배일 평균 출석 인원. 기록이 없으면 None"""
+    ids = {s["id"] for s in year_students(dept_id, year)}
+
+    def avg(rows):
+        days = {}
+        for r in rows:
+            days[r["date"]] = days.get(r["date"], 0) + (r["status"] in PRESENT_STATUS)
+        return int(sum(days.values()) / len(days) + .5) if days else None
+
+    return (avg(r for r in store.find("staff_attendance", dept_id=dept_id) if r["date"][:4] == year),
+            avg(r for r in store.all("attendance") if r["student_id"] in ids))
+
+
+def settlement_data(dept_id, year):
+    """결산 세부내역서 한 부에 필요한 값 (승인된 집행만 합산)"""
+    import auth
+    from data.schema import EXPENSE_KINDS
+    items, exps = budget_data(dept_id, year)
+    exps = [e for e in exps if e["status"] == "승인"]
+    groups, unsorted_n = {}, 0
+    for b in items:
+        rows = [e for e in exps if e.get("item_id") == b["id"]]
+        cat = (b.get("category") or "").strip().lstrip("0123456789").lstrip(". )") or "기타"
+        event = any(w in cat + b["name"] for w in EVENT_WORDS) or any(e.get("kind") in ("임대비", "행사비") for e in rows)
+        lines = []
+        if event:
+            sums = dict.fromkeys(EXPENSE_KINDS, 0)
+            for e in rows:
+                if e.get("kind") not in sums:
+                    unsorted_n += 1
+                sums[e["kind"] if e.get("kind") in sums else "기타"] += to_int(e["amount"])
+            lines = [(k + (f"({EXPENSE_KINDS[k]})" if EXPENSE_KINDS[k] else ""), v) for k, v in sums.items()]
+            people = max([to_int(e.get("participants")) for e in rows], default=0)
+            lines.append((f"참여인원 : {people or chr(0xa0) * 4}명", None))
+        else:
+            sums = {}
+            for e in rows:
+                sums[e["title"]] = sums.get(e["title"], 0) + to_int(e["amount"])
+            lines = list(sums.items())
+        groups.setdefault(cat, []).append({
+            "name": b["name"], "event": event, "date": item_event_date(b) if event else "", "lines": lines,
+            "total": sum(to_int(e["amount"]) for e in rows), "first": rows[0]["date"] if rows else "9999"})
+    for g in groups.values():
+        g.sort(key=lambda x: (x["first"], x["name"]))
+    ordered = sorted(groups.items(), key=lambda g: (not any(x["event"] for x in g[1]), g[0] == "기타", g[0]))
+    staff = [s for s in store.all("staff") if s.get("active") != "N" and auth.in_year(s, year)
+             and (dept_id in s["dept_ids"].split(",") if s.get("dept_ids") else s.get("role") == "accountant")]
+    acc = next((s for s in staff if s.get("role") == "accountant"), None) or \
+        next((s for s in staff if "회계" in (s.get("ministry") or "") + (s.get("position") or "")), {})
+    teachers, students = average_attendance(dept_id, year)
+    return {"year": year, "groups": ordered, "budget": sum(to_int(b["amount"]) for b in items),
+            "spent": sum(to_int(e["amount"]) for e in exps), "unsorted": unsorted_n,
+            "teachers": teachers, "students": students,
+            "accountant": acc.get("name", ""), "phone": acc.get("phone", "")}
