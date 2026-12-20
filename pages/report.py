@@ -89,8 +89,11 @@ def render(d, _):
             rows.append([html.Span([c["name"], " ", warn]), c["enrolled"], c["present"],
                          html.Span(", ".join(c["present_names"]), className="small"),
                          html.Span(", ".join(c["absent_names"]), className="small text-danger")])
-        if data["newcomer_present"]:
-            rows.append(["새친구", "", data["newcomer_present"], "", ""])
+        rows.append(["새친구", "",
+                     dbc.Input(id={"type": "rp-f", "k": "newcomer_count"}, type="number", min=0, step=1, size="sm",
+                               value=rep.get("newcomer_count", ""), placeholder=str(data["newcomer_auto"]),
+                               style={"width": "72px"}),
+                     html.Span("반에 없는 새친구 인원을 입력하고 저장하세요 (빈칸이면 자동)", className="small text-muted"), ""])
         rows.append([html.B("계"), html.B(data["enrolled_total"]), html.B(data["present_total"]), "", ""])
         cards.append(_card("학생 출결 (출석체크에서 자동)", ui.table(["반", "재적", "출석", "출석", "결석"], rows),
                            extra=html.A("출석체크", href=f"/attendance?date={d}", className="small")))
@@ -148,7 +151,7 @@ def save(n1, n2, d, fvals, fids, svals, sids, sreasons, ocs, oas, oids):
     try:
         if auth.has(u, "report_edit"):
             if fids:
-                sv.save_report(u, dept, d, {i["k"]: (v or "").strip() for i, v in zip(fids, fvals)})
+                sv.save_report(u, dept, d, {i["k"]: str("" if v is None else v).strip() for i, v in zip(fids, fvals)})
             sv.save_staff_attendance(u, dept, d, {i["sid"]: (v, (r or "").strip())
                                                   for i, v, r in zip(sids, svals, sreasons)})
         if auth.has(u, "offering_edit") and oids:

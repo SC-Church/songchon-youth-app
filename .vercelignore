@@ -19,3 +19,4 @@ images/
 requirements-google.txt
 render.yaml
 CLAUDE.md
+.claude/

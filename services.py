@@ -805,7 +805,9 @@ def report_data(dept_id, date_str, year=None):
     nc_first = {n["student_id"]: n for n in store.find("newcomers", dept_id=dept_id) if n.get("first_visit") == date_str}
     loose = [s for s in students if not s.get("class_id") and
              (s["id"] in nc_first or att.get(s["id"], {}).get("status") in PRESENT_STATUS)]
-    newcomer_present = len(loose)
+    newcomer_auto = len(loose)
+    typed = str(rep.get("newcomer_count") or "").strip()  # 보고서에서 직접 입력한 인원이 있으면 우선
+    newcomer_present = max(0, to_int(typed, newcomer_auto)) if typed else newcomer_auto
     # 교사
     st_att = staff_attendance_on(dept_id, date_str)
     staff_rows = []
@@ -846,7 +848,7 @@ def report_data(dept_id, date_str, year=None):
         next((s["name"] for s in staff_all if s.get("role") == "admin" and s.get("active") != "N"), "")
     return {
         "date": date_str, "report": rep, "classes": class_rows, "staff": staff_rows,
-        "newcomer_present": newcomer_present,
+        "newcomer_present": newcomer_present, "newcomer_auto": newcomer_auto,
         "enrolled_total": sum(c["enrolled"] for c in class_rows),
         "present_total": sum(c["present"] for c in class_rows) + newcomer_present,
         "staff_total": len(staff_rows), "staff_present": sum(1 for s in staff_rows if s["mark"] == "○"),

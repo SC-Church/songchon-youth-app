@@ -69,7 +69,7 @@ def _row(s, rec, editable):
                        className="att-radio", inputClassName="btn-check",
                        labelClassName="btn btn-outline-secondary btn-sm", inline=True),
         dbc.Input(id={"type": "att-rs", "sid": s["id"]}, value=(rec or {}).get("reason", ""),
-                  placeholder="결석/기타 사유 (적으면 결석알림에서 제외)", size="sm", className="mt-2",
+                  placeholder="사유 (결석 사유를 적으면 결석알림에서 제외)", size="sm", className="mt-2",
                   disabled=not editable),
     ], className="att-row")
 

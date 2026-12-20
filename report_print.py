@@ -66,9 +66,8 @@ def render(dept_name, data):
 
     staff = data["staff"]
     classes = list(data["classes"])
-    if data["newcomer_present"]:
-        classes.append({"name": "새친구", "enrolled": "", "present": data["newcomer_present"],
-                        "present_names": [], "absent_names": []})
+    classes.append({"name": "새친구", "enrolled": "", "present": data["newcomer_present"],
+                    "present_names": [], "absent_names": []})
     n = max(len(staff), len(classes), 10)
     spans = _with_rowspans([s["label"] for s in staff])
     rows = []

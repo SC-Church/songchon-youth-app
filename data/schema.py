@@ -62,7 +62,8 @@ TABLES = {
     # 주일 예배 보고서 (부서·날짜별 1건) — 본문/제목/설교문은 '설교' 화면에서 등록
     "reports": ["id", "dept_id", "date", "prayer", "preacher", "scripture", "sermon_title",
                 "sermon_text", "sermon_file_id", "sermon_file_name", "notes", "events",
-                "updated_by", "updated_at", "created_at"],
+                "updated_by", "updated_at", "created_at",
+                "newcomer_count"],  # 새친구 인원 직접 입력 (빈칸 = 자동 집계)
     # 교사 출결 (status: 출석/결석)
     "staff_attendance": ["id", "date", "dept_id", "staff_id", "status", "reason", "updated_at"],
     # 주일 헌금 (kind: 주정헌금/십일조 ...)
@@ -86,7 +87,7 @@ DEFAULT_SETTINGS = {
 }
 
 ATTENDANCE_STATUS = ["출석", "결석", "지각", "온라인", "기타"]
-PRESENT_STATUS = {"출석", "지각", "온라인"}
+PRESENT_STATUS = {"출석", "지각", "온라인", "기타"}  # 결석만 결석, 나머지는 모두 출석으로 집계
 STUDENT_STATUS = ["재적", "새친구", "휴면", "졸업", "이동"]
 VISIT_METHODS = ["전화", "문자", "방문", "만남", "기타"]
 NEWCOMER_STAGES = ["등록", "정착중", "정착완료", "반배정완료", "중단"]
