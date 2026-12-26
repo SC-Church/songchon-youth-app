@@ -37,7 +37,8 @@ def layout(**_):
         dbc.Row([ui.field("분류", dbc.Input(id="bi-cat", placeholder="예배/교육/행사/심방"), md=3, width=6),
                  ui.field("항목명", dbc.Input(id="bi-name"), md=5, width=6),
                  ui.field("예산액(원)", dbc.Input(id="bi-amount", type="number"), md=4, width=12),
-                 ui.field("행사 일시 (행사만)", dbc.Input(id="bi-date", placeholder="예: 7월 24일 ~ 26일"), md=5, width=12)]),
+                 ui.field("행사 일시 (행사만)", dbc.Input(id="bi-date", placeholder="예: 7월 24일 ~ 26일"), md=5, width=12),
+                 ui.field("세부내용 (산출 근거 등)", dbc.Textarea(id="bi-note", rows=2), md=7, width=12)]),
         dbc.Button("항목 추가", id="bi-add", size="sm", color="primary"),
     ]), className="mb-3 bg-light") if auth.has(u, "budget_edit") else None
     exp_form = dbc.Card(dbc.CardBody([
@@ -69,6 +70,14 @@ def _data(u, year):
     if not auth.has(u, "budget_all"):
         exps = [e for e in exps if auth.owns_expense(u, e)]
     return items, exps
+
+
+def _item_name(b):
+    """항목명 아래에 세부내용을 작게 (' / ' 로 나뉜 것은 줄을 바꿔서)"""
+    lines = [x.strip() for x in (b.get("note") or "").replace("\n", " / ").split(" / ") if x.strip()]
+    return html.Div([html.Div(b["name"], className="fw-bold" if lines else None),
+                     *[html.Div("· " + x, className="small-muted") for x in lines]],
+                    style={"minWidth": "220px", "whiteSpace": "normal"} if lines else None)
 
 
 def _expense_row(u, e, names):
@@ -112,7 +121,7 @@ def render(year, _):
             amt = sv.to_int(b["amount"])
             tb += amt
             ts += spent
-            rows.append([b.get("category", ""), b["name"],
+            rows.append([b.get("category", ""), _item_name(b),
                          dbc.Input(id={"type": "bi-date-set", "id": b["id"]}, value=b.get("event_date") or "", debounce=True,
                                    placeholder=sv.item_event_date(b) or "행사만 입력", size="sm", style={"minWidth": "130px"})
                          if auth.has(u, "budget_edit") else sv.item_event_date(b), f"{amt:,}", f"{spent:,}", f"{amt - spent:,}",
@@ -123,7 +132,7 @@ def render(year, _):
                      f"{round(100 * ts / max(1, tb))}%", ""])
         pend = sum(sv.to_int(e["amount"]) for e in exps if e["status"] in EXPENSE_WAITING)
         summary = dbc.Card(dbc.CardBody([html.Div(f"{year}년 예산 현황 (승인 대기 {pend:,}원)", className="fw-bold mb-2"),
-                                         ui.table(["분류", "항목", "행사 일시", "예산", "집행", "잔액", "집행률", ""], rows)]),
+                                         ui.table(["분류", "항목", "행사 일시", "예산", "집행", "잔액", "집행률", ""], rows, "budget-table")]),
                            className="mb-3 shadow-sm")
     total = sum(sv.to_int(e["amount"]) for e in exps if e["status"] == "승인")
     rows = [_expense_row(u, e, names) for e in reversed(exps)]
@@ -147,8 +156,9 @@ def fname(f):
 
 
 @callback(Output("bg-msg", "children"), Input("bi-add", "n_clicks"), State("bg-year", "value"), State("bi-cat", "value"),
-          State("bi-name", "value"), State("bi-amount", "value"), State("bi-date", "value"), prevent_initial_call=True)
-def add_item(n, year, cat, name, amount, event_date):
+          State("bi-name", "value"), State("bi-amount", "value"), State("bi-date", "value"), State("bi-note", "value"),
+          prevent_initial_call=True)
+def add_item(n, year, cat, name, amount, event_date, note):
     u = auth.current_user()
     if not n or not auth.has(u, "budget_edit"):
         raise PreventUpdate
@@ -156,7 +166,7 @@ def add_item(n, year, cat, name, amount, event_date):
         return ui.note("항목명과 금액을 입력하세요.", "danger")
     store.insert("budget_items", {"dept_id": auth.current_dept_id(u), "year": year, "category": cat or "",
                                   "name": name.strip(), "amount": str(sv.to_int(amount)),
-                                  "event_date": (event_date or "").strip()})
+                                  "event_date": (event_date or "").strip(), "note": (note or "").strip()})
     sv.audit(u, "예산항목추가", "budget_items", "", f"{name} {amount}")
     return ui.note("예산 항목을 추가했습니다.")
 
