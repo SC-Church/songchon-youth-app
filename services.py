@@ -549,15 +549,19 @@ def student_accounts(ids):
     return [a for a in store.all("staff") if a.get("student_id") and a["student_id"] in ids]
 
 
+AUTO_STOP = "[팀에서 빠져 자동 중지]"  # staff.note 에 남김
+
+
 def create_team_accounts(user, g):
     """팀 구성원 학생들의 로그인 계정 만들기 (아이디 = 전화번호, 처음 비밀번호 = INITIAL_PASSWORD).
 
-    이미 있는 계정은 비밀번호를 그대로 두고, 중지된 계정은 다시 사용으로 바꿈.
-    반환: {"made": [이름], "no_phone": [이름], "clash": [이름]}
+    이미 있는 계정은 비밀번호를 그대로 둠. 팀에서 빠져 자동 중지된 계정은 다시 사용으로 바꾸고,
+    전도사·부장집사가 직접 중지한 계정은 전도사·부장집사가 누를 때만 다시 켬.
+    반환: {"made": [이름], "no_phone": [이름], "clash": [이름], "stopped": [이름]}
     """
     import auth
     import config
-    out = {"made": [], "no_phone": [], "clash": []}
+    out = {"made": [], "no_phone": [], "clash": [], "stopped": []}
     role = {"officers": "officer", "worship": "worship"}[auth.group_team(g)]
     for p in group_people(g):
         if p["kind"] != "s" or not p["person"]:
@@ -576,8 +580,10 @@ def create_team_accounts(user, g):
             a = have[0]
             ys = auth.staff_years(a)
             ch = {}
-            if a.get("active") == "N":
-                ch["active"] = "Y"
+            if a.get("active") == "N" and not auth.is_full(user) and AUTO_STOP not in a.get("note", ""):
+                out["stopped"].append(s["name"])
+            elif a.get("active") == "N":
+                ch.update({"active": "Y", "note": a.get("note", "").replace(AUTO_STOP, "").strip()})
                 out["made"].append(s["name"])
             if ys and g["year"] not in ys:
                 ch["years"] = ",".join(sorted(ys + [g["year"]]))
@@ -673,8 +679,8 @@ def close_account_if_no_team(student_id):
     """모든 팀에서 빠진 학생의 계정은 사용 중지"""
     import auth
     for a in student_accounts(person_ids(student_id)):
-        if auth.is_member_role(a) and not auth.member_groups(a):
-            store.update("staff", a["id"], {"active": "N"})
+        if a.get("active") != "N" and auth.is_member_role(a) and not auth.member_groups(a):
+            store.update("staff", a["id"], {"active": "N", "note": f"{a.get('note', '')} {AUTO_STOP}".strip()})
 
 
 def merge_shared(rows):

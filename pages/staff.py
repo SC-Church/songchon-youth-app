@@ -117,6 +117,7 @@ def save(n, sid, *vals):
     keep = [c for c in (old.get("class_ids") or "").split(",") if c and c not in cur_classes]
     data = {k: (v[k] or "").strip() if isinstance(v[k], str) else v[k] for k in FIELDS}
     data["username"] = username
+    data["note"] = data["note"].replace(sv.AUTO_STOP, "").strip()  # 여기서 저장하면 직접 정한 상태로 봄
     allowed = set(auth.allowed_dept_ids(u))
     depts = [d for d in (v["depts"] or []) if d in allowed]
     if u.get("dept_ids"):  # 부서 제한 관리자는 전체 부서 계정을 만들 수 없음

@@ -32,7 +32,7 @@ PERMS = {
     "staff_manage": FULL,
     "officers": {"admin", "head", "teacher", "assistant", "officer", "viewer"},             # 임원팀 화면
     "worship": {"admin", "head", "teacher", "assistant", "officer", "worship", "viewer"},   # 예배팀 화면
-    "groups_edit": FULL,      # 팀 만들기·구성원 빼기 (모임·출석 입력은 can_run_group, 구성원 추가는 can_add_members)
+    "groups_edit": FULL,      # 팀 만들기·수정·삭제 (모임·출석은 can_run_group, 구성원은 can_manage_members/can_add_members)
     "plans": ALL,
     "plans_edit": FULL,
     "docs": ALL,
@@ -278,25 +278,33 @@ def _team_ministry(user, team):
     return any(w in (user.get("ministry") or "") for w in words)
 
 
-def is_president(user, g):
-    """이 임원팀의 회장인 학생인지 (부회장 제외)"""
+def is_team_leader(user, g):
+    """이 임원팀의 회장·부회장인 학생인지"""
     if not user.get("student_id") or group_team(g) != "officers":
         return False
     import services
     ids = services.person_ids(user["student_id"])
-    return any(m.get("student_id") in ids and "회장" in m.get("position", "") and "부회장" not in m.get("position", "")
+    return any(m.get("student_id") in ids and "회장" in m.get("position", "")
                for m in store.find("group_members", group_id=g["id"]))
 
 
-def can_add_members(user, g):
-    """구성원 추가: 전도사·부장집사, 그 팀 담당교사(사역란), 임원팀은 회장도. 빼기·팀 관리는 groups_edit"""
+def can_manage_members(user, g):
+    """구성원 추가·빼기와 학생 로그인 계정 만들기: 전도사·부장집사, 임원팀은 담당교사(사역란)와 회장·부회장도 똑같이"""
     if not can_view_group(user, g) or user.get("role") == "viewer":
         return False
     if is_full(user):
         return True
-    if is_member_role(user):
-        return is_president(user, g)
-    return _team_ministry(user, group_team(g))
+    if group_team(g) != "officers":
+        return False
+    return is_team_leader(user, g) if is_member_role(user) else _team_ministry(user, "officers")
+
+
+def can_add_members(user, g):
+    """구성원 추가: can_manage_members 와, 예배팀은 담당교사(사역란)도"""
+    if can_manage_members(user, g):
+        return True
+    return can_view_group(user, g) and user.get("role") != "viewer" and not is_member_role(user) \
+        and _team_ministry(user, group_team(g))
 
 
 def can_run_group(user, g):

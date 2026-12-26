@@ -58,7 +58,7 @@ def layout(team, gid=None, date=None):
     g = next((x for x in groups if x["id"] == gid), groups[0])
     d = date if sv.parse_date(date) else _default_date(g["id"])
     tabs = [dbc.Tab(html.Div([html.Div(id="gp-msg"), html.Div(id="gp-list"),
-                              _member_form(g, manage) if auth.can_add_members(u, g) else None,
+                              _member_form(g, manage, auth.can_manage_members(u, g)) if auth.can_add_members(u, g) else None,
                               _group_form(team, g) if manage else None], className="pt-3"),
                     label="구성원", tab_id="members"),
             dbc.Tab(html.Div(_meeting_tab(team, u, g, d), className="pt-3"), label="모임·출석", tab_id="meeting"),
@@ -136,7 +136,7 @@ def _candidates(g):
             for s in students] + [{"label": f"(교사) {s['name']}", "value": "t:" + s["id"]} for s in staff]
 
 
-def _member_form(g, manage):
+def _member_form(g, manage, accounts):
     people = _candidates(g)
     return dbc.Card(dbc.CardBody([
         html.Div("구성원 추가", className="fw-bold mb-2"),
@@ -144,11 +144,13 @@ def _member_form(g, manage):
                  ui.field("역할", dbc.Input(id="gm-pos", placeholder="회장/인도/건반"), md=6, width=5)]),
         dbc.Button("구성원 추가", id="gm-add", size="sm", color="primary", className="me-2"),
         dbc.Button([html.I(className="bi bi-key me-1"), "학생 로그인 계정 만들기"], id="gm-accounts", size="sm",
-                   color="outline-primary") if manage else None,
+                   color="outline-primary") if accounts else None,
         html.Div(f"이 팀 학생 중 계정이 없는 학생에게 계정을 만듭니다. 아이디는 학생 휴대폰 번호, 처음 비밀번호는 "
-                 f"{config.INITIAL_PASSWORD}입니다. 비밀번호 재설정·사용 중지는 '교사' 화면에서 합니다.",
-                 className="small text-muted mt-2") if manage else
-        html.Div("로그인 계정 만들기와 구성원 빼기는 전도사님·부장집사님께 요청하세요.", className="small text-muted mt-2"),
+                 f"{config.INITIAL_PASSWORD}입니다. " + ("비밀번호 재설정·사용 중지는 '교사' 화면에서 합니다." if manage else ""),
+                 className="small text-muted mt-2") if accounts else None,
+        None if manage else
+        html.Div(("비밀번호 재설정과 사용 중지는" if accounts else "로그인 계정 만들기와 구성원 빼기는") +
+                 " 전도사님·부장집사님께 요청하세요.", className="small text-muted mt-2"),
     ]), className="my-3 bg-light")
 
 
@@ -463,10 +465,11 @@ def render_members(gid, _m, _c):
         c[0] += r["status"] in PRESENT_STATUS
         c[1] += 1
     rows = []
-    accounts = {a["student_id"]: a for a in store.all("staff") if a.get("student_id")} if can_edit else {}
+    show_login = can_remove = auth.can_manage_members(u, g)
+    accounts = {a["student_id"]: a for a in store.all("staff") if a.get("student_id")} if show_login else {}
 
     def login_badge(p):
-        if not can_edit or p["kind"] != "s" or not p["person"]:
+        if not show_login or p["kind"] != "s" or not p["person"]:
             return None
         a = next((accounts[i] for i in sv.person_ids(p["person"]["id"]) if i in accounts), None)
         if a and auth.account_open(a):
@@ -474,7 +477,8 @@ def render_members(gid, _m, _c):
         if a:
             return ui.badge("로그인 중지", "secondary", "ms-2")
         if not sv.digits(p["person"].get("phone")):
-            return html.A(ui.badge("전화번호 등록 필요", "warning", "ms-2"), href=f"/students/{p['person']['id']}")
+            badge = ui.badge("전화번호 등록 필요", "warning", "ms-2")
+            return html.A(badge, href=f"/students/{p['person']['id']}") if can_edit else badge
         return ui.badge("계정 없음", "light", "text-dark border ms-2")
 
     for p in sv.group_people(g):
@@ -490,7 +494,7 @@ def render_members(gid, _m, _c):
             html.Span(f"출석 {c[0]}/{c[1]}", className="small-muted ms-2") if c else None,
             login_badge(p),
             dbc.Button("×", id={"type": "gm-del", "id": p["member_id"]}, size="sm", color="link",
-                       className="text-danger ms-auto p-0") if can_edit else None],
+                       className="text-danger ms-auto p-0") if can_remove else None],
             className="d-flex align-items-center mb-1"))
     return dbc.Card(dbc.CardBody([html.Div([html.B(g["name"]), ui.badge(g.get("kind", ""), "light", "text-dark ms-2")],
                                            className="mb-2"),
@@ -568,8 +572,6 @@ def add_member(n, gid, person, pos):
     label = next((p["label"] for p in _candidates(g) if p["value"] == person), None)
     if not label:
         return ui.note("추가할 사람을 선택하세요.", "danger")
-    if "회장" in (pos or "") and auth.is_member_role(u):  # 회장 역할은 구성원 추가 권한이 따라옴
-        return ui.note("회장·부회장 역할은 선생님만 정할 수 있습니다.", "danger")
     if any(p["key"] == person for p in sv.group_people(g)):
         return ui.note("이미 구성원입니다.", "danger")
     kind, pid = person.split(":", 1)
@@ -584,7 +586,7 @@ def make_accounts(n, gid):
     if not n:
         raise PreventUpdate
     u, g = _view(gid)
-    if not auth.has(u, "groups_edit") or not auth.has(u, "staff_manage"):
+    if not auth.can_manage_members(u, g):
         raise PreventUpdate
     r = sv.create_team_accounts(u, g)
     msg = f"로그인할 수 있게 된 학생 {len(r['made'])}명" + (f": {', '.join(r['made'])}" if r["made"] else "") + "."
@@ -594,20 +596,26 @@ def make_accounts(n, gid):
         msg += f" 전화번호가 없어 만들지 못함: {', '.join(r['no_phone'])}."
     if r["clash"]:
         msg += f" 같은 번호의 계정이 이미 있어 만들지 못함: {', '.join(r['clash'])}."
-    return ui.note(msg, "warning" if r["no_phone"] or r["clash"] else "success", duration=20000)
+    if r["stopped"]:
+        msg += f" 사용 중지된 계정(전도사님·부장집사님께 문의): {', '.join(r['stopped'])}."
+    return ui.note(msg, "warning" if r["no_phone"] or r["clash"] or r["stopped"] else "success", duration=20000)
 
 
 @callback(Output("gp-msg", "children", allow_duplicate=True), Input({"type": "gm-del", "id": ALL}, "n_clicks"),
           prevent_initial_call=True)
 def del_member(clicks):
     u = auth.current_user()
-    if not any(clicks or []) or not auth.has(u, "groups_edit") or not ctx.triggered_id:
+    if not any(clicks or []) or not ctx.triggered_id:
         raise PreventUpdate
     m = store.get("group_members", ctx.triggered_id["id"])
     if not m:
         raise PreventUpdate
-    _view(m["group_id"])
+    u, g = _view(m["group_id"])
+    if not auth.can_manage_members(u, g):
+        raise PreventUpdate
     store.delete("group_members", m["id"])
+    x = store.get("students", m["student_id"]) if m.get("student_id") else store.get("staff", m.get("staff_id"))
+    sv.audit(u, "팀구성원빼기", "group_members", g["id"], f"{g['name']} {(x or {}).get('name', '')}")
     if m.get("student_id"):
         sv.close_account_if_no_team(m["student_id"])
     return ui.note("구성원을 뺐습니다. 지난 출석 기록은 그대로 남습니다.")
