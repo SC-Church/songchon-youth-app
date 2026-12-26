@@ -72,12 +72,23 @@ def _data(u, year):
     return items, exps
 
 
-def _item_name(b):
-    """항목명 아래에 세부내용을 작게 (' / ' 로 나뉜 것은 줄을 바꿔서)"""
-    lines = [x.strip() for x in (b.get("note") or "").replace("\n", " / ").split(" / ") if x.strip()]
+def _note_lines(note):
+    return [x.strip() for x in (note or "").replace("\n", " / ").split(" / ") if x.strip()]
+
+
+def _item_name(b, editable=False):
+    """항목명 아래에 세부내용을 작게 (줄바꿈이나 ' / ' 로 나뉜 것은 줄을 바꿔서). editable 이면 펼쳐서 바로 수정"""
+    lines = _note_lines(b.get("note"))
+    edit = html.Details([
+        html.Summary("세부내용 수정" if lines else "세부내용 입력", className="small text-primary"),
+        dbc.Textarea(id={"type": "bi-note-set", "id": b["id"]}, value="\n".join(lines), debounce=True, size="sm",
+                     submit_on_enter=False,  # Enter 는 저장이 아니라 줄바꿈
+                     rows=max(3, len(lines) + 1), placeholder="한 줄에 하나씩 적으세요"),
+        html.Div("칸 밖을 누르면 저장됩니다.", className="small-muted"),
+    ], className="mt-1") if editable else None
     return html.Div([html.Div(b["name"], className="fw-bold" if lines else None),
-                     *[html.Div("· " + x, className="small-muted") for x in lines]],
-                    style={"minWidth": "220px", "whiteSpace": "normal"} if lines else None)
+                     *[html.Div("· " + x, className="small-muted") for x in lines], edit],
+                    style={"minWidth": "220px", "whiteSpace": "normal"} if lines or editable else None)
 
 
 def _expense_row(u, e, names):
@@ -121,7 +132,7 @@ def render(year, _):
             amt = sv.to_int(b["amount"])
             tb += amt
             ts += spent
-            rows.append([b.get("category", ""), _item_name(b),
+            rows.append([b.get("category", ""), _item_name(b, auth.has(u, "budget_edit") and not b.get("other_year")),
                          dbc.Input(id={"type": "bi-date-set", "id": b["id"]}, value=b.get("event_date") or "", debounce=True,
                                    placeholder=sv.item_event_date(b) or "행사만 입력", size="sm", style={"minWidth": "130px"})
                          if auth.has(u, "budget_edit") else sv.item_event_date(b), f"{amt:,}", f"{spent:,}", f"{amt - spent:,}",
@@ -343,9 +354,10 @@ def print_href(year):
 
 
 @callback(Output("bg-msg", "children", allow_duplicate=True), Input({"type": "ex-kind-set", "id": ALL}, "value"),
-          Input({"type": "bi-date-set", "id": ALL}, "value"), prevent_initial_call=True)
+          Input({"type": "bi-date-set", "id": ALL}, "value"), Input({"type": "bi-note-set", "id": ALL}, "value"),
+          prevent_initial_call=True)
 def edit_inline(*_):
-    """표에서 바로 고치는 값: 집행의 세부내역, 예산 항목의 행사 일시"""
+    """표에서 바로 고치는 값: 집행의 세부내역, 예산 항목의 행사 일시와 세부내용"""
     u = auth.current_user()
     if not auth.has(u, "budget_edit"):
         raise PreventUpdate
@@ -354,12 +366,15 @@ def edit_inline(*_):
         key = ctx.triggered_prop_ids.get(t["prop_id"])
         if not key:
             continue
-        table, col = ("expenses", "kind") if key["type"] == "ex-kind-set" else ("budget_items", "event_date")
+        table, col = {"ex-kind-set": ("expenses", "kind"), "bi-date-set": ("budget_items", "event_date"),
+                      "bi-note-set": ("budget_items", "note")}[key["type"]]
         row, value = store.get(table, key["id"]), (t["value"] or "").strip()
         if col == "kind" and value not in EXPENSE_KINDS:
             value = ""
         if not row or row.get("dept_id") != auth.current_dept_id(u) or (row.get(col) or "") == value:
             continue
+        if col == "note" and _note_lines(row.get(col)) == _note_lines(value):
+            continue  # 줄 나눔 표시만 다르고 내용은 같음
         store.update(table, row["id"], {col: value})
         sv.audit(u, "예산수정", table, row["id"], f"{col}={value}")
         changed = True
