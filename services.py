@@ -1077,12 +1077,34 @@ def upcoming_plans(dept_id, date_str, days=35):
     end = (d + timedelta(days=days)).isoformat()
     rows = [p for p in store.find("plans", dept_id=dept_id)
             if (p.get("end_date") or p["date"]) >= date_str and p["date"] <= end]
-    return sorted(rows, key=lambda p: p["date"])
+    return sorted(rows, key=plan_key)
+
+
+def plan_key(p):
+    """일정 정렬: 날짜 → 시각 (시각이 없는 종일 일정이 먼저)"""
+    return p["date"], p.get("time") or ""
+
+
+def plan_when(p, on=None):
+    """'07-24 14:00 ~ 07-26 12:00', '12-19 14:00 ~ 16:00', '01-04'.  on(날짜)을 주면 그날 하루 기준의 시각만"""
+    d, e, t1, t2 = p["date"], p.get("end_date") or p["date"], p.get("time") or "", p.get("end_time") or ""
+    if on:
+        if d == e:
+            return f"{t1} ~ {t2}" if t2 else t1
+        return t1 if on == d else f"~ {t2}" if on == e and t2 else ""
+    start = f"{d[5:]} {t1}".strip()
+    end = f"{e[5:] if e != d else ''} {t2}".strip()
+    return f"{start} ~ {end}" if end else start
 
 
 def korean_md(date_str):
     d = parse_date(date_str)
     return f"{d.month}월{d.day}일" if d else date_str
+
+
+def plan_line(p):
+    """보고서용 한 줄: '12월19일 14:00 성탄리허설'"""
+    return " ".join(x for x in (korean_md(p["date"]), p.get("time"), p["title"]) if x)
 
 
 def report_data(dept_id, date_str, year=None):
@@ -1140,7 +1162,7 @@ def report_data(dept_id, date_str, year=None):
             notes.append(f"새친구: {s['name']}" + (f" – {info}" if info else ""))
     notes += [l.strip() for l in (rep.get("notes") or "").splitlines() if l.strip()]
     # 행사 및 계획
-    events = [f"{korean_md(p['date'])} {p['title']}" for p in upcoming_plans(dept_id, date_str)]
+    events = [plan_line(p) for p in upcoming_plans(dept_id, date_str)]
     events += [l.strip().lstrip("-").strip() for l in (rep.get("events") or "").splitlines() if l.strip()]
     # 헌금
     offs = offerings_on(dept_id, date_str)

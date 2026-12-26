@@ -49,7 +49,8 @@ TABLES = {
                    "uploaded_by", "created_at"],
     # 연간 계획
     "plans": ["id", "dept_id", "year", "date", "end_date", "title", "category",
-              "description", "owner", "status", "created_at"],
+              "description", "owner", "status", "created_at",
+              "time", "end_time"],  # HH:MM, 비우면 종일. end_time 은 끝나는 날(end_date, 없으면 그날)의 시각
     # 자료실 (파일)
     "documents": ["id", "dept_id", "year", "title", "category", "file_id",
                   "file_name", "share_officer", "uploaded_by", "note", "created_at"],

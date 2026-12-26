@@ -75,11 +75,12 @@ def layout(**_):
     # 일정
     t = sv.today().isoformat()
     plans = sorted([p for p in store.find("plans", dept_id=dept) if (p.get("end_date") or p["date"]) >= t],
-                   key=lambda p: p["date"])[:5]
+                   key=sv.plan_key)[:5]
     children.append(dbc.Card(dbc.CardBody([
         html.Div([html.Span("다가오는 일정", className="fw-bold"), html.A("연간 계획", href="/plans", className="small")],
                  className="d-flex justify-content-between mb-2"),
-        *([html.Div([html.Span(p["date"][5:], className="badge bg-light text-dark me-2"), p["title"]], className="mb-1")
+        *([html.Div([html.Span(p["date"][5:], className="badge bg-light text-dark me-2"),
+                     html.Span(p["time"] + " ", className="small text-muted") if p.get("time") else None, p["title"]], className="mb-1")
            for p in plans] or [html.Div("등록된 일정이 없습니다.", className="text-muted small")])]),
         className="mb-3 shadow-sm"))
     if auth.has(u, "budget_all"):

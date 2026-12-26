@@ -102,7 +102,7 @@ def render(d, _):
                            html.Div("반 메모·새친구 (자동)", className="small text-muted"), _lines(auto_notes),
                            dbc.Textarea(id={"type": "rp-f", "k": "notes"}, value=rep.get("notes", ""), rows=3,
                                         placeholder="추가로 공유할 내용 (한 줄에 하나씩)")))
-        plans = [f"{sv.korean_md(p['date'])} {p['title']}" for p in sv.upcoming_plans(dept, d)]
+        plans = [sv.plan_line(p) for p in sv.upcoming_plans(dept, d)]
         cards.append(_card("행사 및 계획",
                            html.Div("달력에 등록된 일정 (5주 이내, 자동)", className="small text-muted"),
                            _lines(plans, "-"),
