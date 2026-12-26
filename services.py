@@ -127,6 +127,15 @@ def save_upload(contents, filename, kind, image=False, max_side=1280):
     return store.save_file(content, filename, mime, kind)
 
 
+def save_image(contents, filename, kind, max_side=1600):
+    """이미지로 읽히는 파일만 JPEG 로 바꿔 저장 (다른 형식은 거부)"""
+    content, _ = decode_upload(contents)
+    small, mime = shrink_image(content, max_side)
+    if not mime:
+        raise ValueError("이미지 파일만 올릴 수 있습니다 (JPG·PNG)")
+    return store.save_file(small, filename, mime, kind)
+
+
 # ---------------- 출석 ----------------
 def attendance_on(date_str, class_id=None, dept_id=None):
     rows = store.find("attendance", date=date_str)

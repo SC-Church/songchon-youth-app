@@ -15,6 +15,7 @@ from data.schema import DOC_CATEGORIES, PLAN_CATEGORIES
 
 dash.register_page(__name__, path="/plans", title="일정·자료", name="일정·자료")
 
+ADD_TITLE = html.Div("일정 추가", className="fw-bold mb-2 pt-3 border-top")
 WEEK = ["일", "월", "화", "수", "목", "금", "토"]
 CAT_COLOR = {"예배": "primary", "행사": "success", "수련회": "danger", "교육": "info", "봉사": "warning", "기타": "secondary"}
 
@@ -30,8 +31,8 @@ def layout(**_):
     years = sorted({p.get("year") for p in store.find("plans", dept_id=dept)} |
                    {d.get("year") for d in store.find("documents", dept_id=dept)} | {str(y), str(y + 1)}, reverse=True)
     plan_form = html.Div([
-        html.Hr(),
-        html.Div("일정 추가", className="fw-bold mb-2"),
+        dcc.Store(id="pl-edit", data=""),  # 수정 중인 일정 id (비어 있으면 새 일정)
+        html.Div(ADD_TITLE, id="pl-form-title"),
         dbc.Row([ui.field("시작일", dbc.Input(id="pl-date", type="date"), md=6, width=6),
                  ui.field("종료일 (하루면 비움)", dbc.Input(id="pl-end", type="date"), md=6, width=6),
                  ui.field("시작 시간 (종일이면 비움)", dbc.Input(id="pl-time", type="time"), md=6, width=6),
@@ -39,6 +40,7 @@ def layout(**_):
                  ui.field("제목", dbc.Input(id="pl-title"), md=8, width=8),
                  ui.field("구분", dbc.Select(id="pl-cat", options=ui.list_opts(PLAN_CATEGORIES), value="행사"), md=4, width=4),
                  ui.field("내용·담당", dbc.Input(id="pl-desc"), md=12)]),
+        html.Div(id="pl-form-msg"),
         dbc.Button("추가", id="pl-add", size="sm", color="primary"),
     ], style=None if auth.has(u, "plans_edit") else {"display": "none"})
     modal = dbc.Modal([dbc.ModalHeader(dbc.ModalTitle(id="pl-modal-title")),
@@ -74,6 +76,10 @@ def layout(**_):
                             active_tab="cal"))  # 정해 두지 않으면 메뉴로 들어왔을 때 아무 탭도 안 열림
 
 
+def _edit_button(p, at):
+    return dbc.Button("수정", id={"type": "pl-ed", "id": p["id"], "at": at}, size="sm", color="link", className="p-0 me-2")
+
+
 @callback(Output("pl-list", "children"), Output("dc-list", "children"), Input("pl-year", "value"), Input("pl-msg", "children"))
 def render(year, _):
     u = auth.current_user()
@@ -82,13 +88,13 @@ def render(year, _):
     dept = auth.current_dept_id(u)
     plans = sorted([p for p in store.find("plans", dept_id=dept) if p.get("year") == year], key=sv.plan_key)
     t = sv.today().isoformat()
-    can_edit = auth.has(u, "plans_edit")
     prow = []
     for p in plans:
         prow.append([html.Span(sv.plan_when(p), className="text-muted" if (p.get("end_date") or p["date"]) < t else "fw-bold"),
                      ui.badge(p.get("category", ""), "light", "text-dark"), p["title"], p.get("description", ""),
-                     dbc.Button("삭제", id={"type": "pl-del", "id": p["id"]}, size="sm", color="link", className="text-danger p-0")
-                     if can_edit else ""])
+                     html.Div([_edit_button(p, "list"),
+                               dbc.Button("삭제", id={"type": "pl-del", "id": p["id"]}, size="sm", color="link",
+                                          className="text-danger p-0")], className="text-nowrap") if auth.can_edit_plan(u, p) else ""])
     plan_view = ui.table(["날짜", "구분", "제목", "내용", ""], prow) if prow else dbc.Alert("등록된 일정이 없습니다.", color="light")
     docs = [d for d in store.find("documents", dept_id=dept) if d.get("year") == year]
     if auth.is_member_role(u):
@@ -108,28 +114,48 @@ def render(year, _):
     return plan_view, doc_view
 
 
-@callback(Output("pl-msg", "children"), Input("pl-add", "n_clicks"), State("pl-date", "value"), State("pl-end", "value"),
+@callback(Output("pl-msg", "children"), Output("pl-form-msg", "children"), Input("pl-add", "n_clicks"),
+          State("pl-date", "value"), State("pl-end", "value"),
           State("pl-title", "value"), State("pl-cat", "value"), State("pl-desc", "value"),
-          State("pl-time", "value"), State("pl-etime", "value"), prevent_initial_call=True)
-def add_plan(n, d, end, title, cat, desc, t1, t2):
+          State("pl-time", "value"), State("pl-etime", "value"), State("pl-edit", "data"), prevent_initial_call=True)
+def save_plan(n, d, end, title, cat, desc, t1, t2, pid):
+    """새 일정 추가, pid 가 있으면 그 일정 수정"""
     u = auth.current_user()
     if not n or not auth.has(u, "plans_edit"):
         raise PreventUpdate
+
+    def error(msg):  # 창을 닫지 않고 안내해서 입력한 내용이 남게
+        return no_update, ui.note(msg, "danger")
+
     if not d or not (title or "").strip():
-        return ui.note("날짜와 제목을 입력하세요.", "danger")
+        return error("날짜와 제목을 입력하세요.")
     if end and end < d:
-        return ui.note("종료일이 시작일보다 빠릅니다.", "danger")
+        return error("종료일이 시작일보다 빠릅니다.")
     t1, t2 = (t1 or "")[:5], (t2 or "")[:5]
     if any(t and not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", t) for t in (t1, t2)):
-        return ui.note("시간을 다시 입력하세요. (예: 14:00)", "danger")
+        return error("시간을 다시 입력하세요. (예: 14:00)")
     if t2 and not t1:
-        return ui.note("시작 시간도 입력하세요.", "danger")
+        return error("시작 시간도 입력하세요.")
     if t2 and (not end or end == d) and t2 <= t1:
-        return ui.note("끝나는 시간이 시작 시간보다 빠릅니다.", "danger")
-    store.insert("plans", {"dept_id": auth.current_dept_id(u), "year": d[:4], "date": d, "end_date": end or "",
-                           "title": title.strip(), "category": cat, "description": desc or "", "owner": u["name"],
-                           "time": t1, "end_time": t2})
-    return ui.note(f"{d}{' ' + t1 if t1 else ''} '{title.strip()}' 일정을 추가했습니다.")
+        return error("끝나는 시간이 시작 시간보다 빠릅니다.")
+    title = title.strip()
+    data = {"year": d[:4], "date": d, "end_date": end or "", "title": title, "category": cat, "description": desc or "",
+            "time": t1, "end_time": t2}
+    if pid:
+        if not _editable_plan(u, pid):
+            return error("이미 삭제되었거나 수정할 수 없는 일정입니다.")
+        store.update("plans", pid, data)
+        sv.audit(u, "일정수정", "plans", pid, f"{d} {title}")
+        return ui.note(f"'{title}' 일정을 수정했습니다. ({sv.plan_when(data)})"), ""
+    p = store.insert("plans", {**data, "dept_id": auth.current_dept_id(u), "owner": u["name"],
+                                "owner_id": u["id"]})
+    sv.audit(u, "일정추가", "plans", p["id"], f"{d} {title}")
+    return ui.note(f"{d}{' ' + t1 if t1 else ''} '{title}' 일정을 추가했습니다."), ""
+
+
+def _editable_plan(u, pid):
+    p = store.get("plans", pid)
+    return p if auth.can_edit_plan(u, p) else None
 
 
 @callback(Output("dc-fname", "children"), Input("dc-file", "filename"), prevent_initial_call=True)
@@ -166,9 +192,11 @@ def delete(c1, c2):
     if not t or not ctx.triggered or not ctx.triggered[0]["value"]:
         raise PreventUpdate
     if t["type"] == "pl-del":
-        if not auth.has(u, "plans_edit"):
+        p = _editable_plan(u, t["id"])
+        if not p:
             raise PreventUpdate
-        store.delete("plans", t["id"])
+        store.delete("plans", p["id"])
+        sv.audit(u, "일정삭제", "plans", p["id"], f"{p['date']} {p['title']}")
         return ui.note("일정을 삭제했습니다.")
     d = store.get("documents", t["id"])
     if not d or not (auth.is_full(u) or d.get("uploaded_by") == u["name"]):
@@ -248,9 +276,12 @@ def render_calendar(month, _):
     return html.Div(head + cells, className="cal-grid"), f"{y}년 {m}월"
 
 
-@callback(Output("pl-modal", "is_open"), Output("pl-modal-title", "children"), Output("pl-day-list", "children"),
-          Output("pl-date", "value"), Output("pl-end", "value"), Output("pl-title", "value"), Output("pl-desc", "value"),
-          Output("pl-time", "value"), Output("pl-etime", "value"),
+FORM = [("pl-modal", "is_open"), ("pl-modal-title", "children"), ("pl-day-list", "children"), ("pl-date", "value"),
+        ("pl-end", "value"), ("pl-title", "value"), ("pl-desc", "value"), ("pl-time", "value"), ("pl-etime", "value"),
+        ("pl-cat", "value"), ("pl-edit", "data"), ("pl-form-title", "children"), ("pl-add", "children")]
+
+
+@callback(*[Output(i, k) for i, k in FORM], Output("pl-form-msg", "children", allow_duplicate=True),
           Input({"type": "pl-day", "d": ALL}, "n_clicks"), prevent_initial_call=True)
 def open_day(clicks):
     u = auth.current_user()
@@ -260,16 +291,31 @@ def open_day(clicks):
     d = t["d"]
     day = sv.parse_date(d)
     evs = _plans_by_day(auth.current_dept_id(u), day, day).get(d, [])
-    can_edit = auth.has(u, "plans_edit")
     items = [html.Div([ui.badge(p.get("category", ""), CAT_COLOR.get(p.get("category"), "secondary")),
                        html.B(p["title"]),
                        html.Span(f" ({sv.plan_when(p)})" if p.get("end_date") else f" {sv.plan_when(p, d)}", className="small-muted"),
                        html.Div(p.get("description", ""), className="small text-muted"),
-                       dbc.Button("삭제", id={"type": "pl-del", "id": p["id"]}, size="sm", color="link",
-                                  className="text-danger p-0") if can_edit else None], className="mb-2")
+                       html.Div(f"등록: {p['owner']}", className="small-muted") if p.get("owner") else None,
+                       html.Div([_edit_button(p, "day"),
+                                 dbc.Button("삭제", id={"type": "pl-del", "id": p["id"]}, size="sm", color="link",
+                                            className="text-danger p-0")]) if auth.can_edit_plan(u, p) else None], className="mb-2")
              for p in evs] or [html.Div("등록된 일정이 없습니다.", className="text-muted small")]
     title = f"{day.month}월 {day.day}일 ({WEEK[(day.weekday() + 1) % 7]})"
-    return True, title, items, d, "", "", "", "", ""
+    return True, title, items, d, "", "", "", "", "", "행사", "", ADD_TITLE, "추가", ""
+
+
+@callback(*[Output(i, k, allow_duplicate=True) for i, k in FORM], Output("pl-form-msg", "children", allow_duplicate=True),
+          Input({"type": "pl-ed", "id": ALL, "at": ALL}, "n_clicks"), prevent_initial_call=True)
+def open_edit(clicks):
+    """달력의 날짜 창이나 연간 계획 표에서 '수정' → 같은 입력 창에 그 일정을 채움"""
+    t = ctx.triggered_id
+    if not t or not ctx.triggered or not ctx.triggered[0]["value"]:
+        raise PreventUpdate
+    p = _editable_plan(auth.current_user(), t["id"])
+    if not p:
+        raise PreventUpdate
+    return (True, "일정 수정", "", p["date"], p.get("end_date", ""), p["title"], p.get("description", ""),
+            p.get("time", ""), p.get("end_time", ""), p.get("category") or "기타", p["id"], "", "저장", "")
 
 
 @callback(Output("pl-modal", "is_open", allow_duplicate=True), Input("pl-msg", "children"), prevent_initial_call=True)

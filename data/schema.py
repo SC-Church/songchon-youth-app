@@ -50,7 +50,7 @@ TABLES = {
     # 연간 계획
     "plans": ["id", "dept_id", "year", "date", "end_date", "title", "category",
               "description", "owner", "status", "created_at",
-              "time", "end_time"],  # HH:MM, 비우면 종일. end_time 은 끝나는 날(end_date, 없으면 그날)의 시각
+              "time", "end_time", "owner_id"],  # HH:MM, 비우면 종일. end_time 은 끝나는 날(end_date, 없으면 그날)의 시각. owner_id = 등록한 계정
     # 자료실 (파일)
     "documents": ["id", "dept_id", "year", "title", "category", "file_id",
                   "file_name", "share_officer", "uploaded_by", "note", "created_at"],
@@ -74,6 +74,9 @@ TABLES = {
     "offerings": ["id", "dept_id", "date", "kind", "count", "amount", "updated_by", "updated_at"],
     # 반별 메모 (출석 체크 때 교사가 적는 새가족·공유사항)
     "class_notes": ["id", "date", "dept_id", "class_id", "memo", "by", "updated_at"],
+    # 기능개선 의견 (image_ids = 쉼표로 구분한 파일 id, status: FEEDBACK_STATUS)
+    "feedback": ["id", "dept_id", "title", "content", "image_ids", "status", "reply", "reply_by",
+                 "by", "by_id", "created_at", "updated_at"],
     # 접근/변경 기록
     "audit_log": ["id", "ts", "user", "action", "table", "record_id", "detail"],
     # 설정 (key-value)
@@ -98,6 +101,7 @@ NEWCOMER_STAGES = ["등록", "정착중", "정착완료", "반배정완료", "�
 EXPENSE_STATUS = ["요청", "1차승인", "승인", "반려"]  # 요청 → 회계 1차 → 부장집사 2차(승인)
 EXPENSE_WAITING = {"요청", "1차승인"}
 EXPENSE_KINDS = {"임대비": "차량, 숙소 등", "행사비": "물품구입, 식사, 간식 등", "기타": ""}  # 결산서 세부내역: 설명
+FEEDBACK_STATUS = ["접수", "검토중", "완료", "보류"]
 PLAN_CATEGORIES = ["예배", "행사", "수련회", "교육", "봉사", "기타"]
 DOC_CATEGORIES = ["연간계획", "공과/교안", "행사자료", "회의록", "양식", "기타"]
 GROUP_KINDS = ["임원", "예배팀", "찬양팀", "기타"]  # '임원'은 임원팀 화면, 나머지는 예배팀 화면에 나옴

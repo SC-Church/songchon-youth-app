@@ -265,6 +265,7 @@ NAV = [
     ("/worship", "예배팀", "bi-music-note-beamed", "worship"),
     ("/plans", "일정·자료", "bi-calendar3", "docs"),
     ("/budget", "예산", "bi-cash-coin", "budget"),
+    ("/feedback", "기능개선", "bi-lightbulb", "feedback"),
     ("/admin", "설정", "bi-gear", "admin"),
 ]
 BOTTOM = ["/", "/attendance", "/students", "/alerts", "/plans"]

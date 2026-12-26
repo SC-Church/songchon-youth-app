@@ -34,7 +34,8 @@ PERMS = {
     "worship": {"admin", "head", "teacher", "assistant", "officer", "worship", "viewer"},   # 예배팀 화면
     "groups_edit": FULL,      # 팀 만들기·수정·삭제 (모임·출석은 can_run_group, 구성원은 can_manage_members)
     "plans": ALL,
-    "plans_edit": FULL,
+    "plans_edit": ALL,        # 일정 등록은 모든 사용자, 수정·삭제는 can_edit_plan
+    "feedback": ALL,          # 기능개선 의견 (답변·상태는 전도사·부장)
     "docs": ALL,
     "docs_upload": {"admin", "head", "teacher", "accountant"},
     "budget": {"admin", "head", "accountant", "viewer", "teacher", "officer", "worship"},
@@ -122,6 +123,17 @@ def can_approve_expense(user, e):
         return False
     return (e.get("status") == "요청" and user.get("role") == "accountant") or \
         (e.get("status") == "1차승인" and is_head(user))
+
+
+def can_edit_plan(user, p):
+    """일정 수정·삭제: 등록한 사람과 전도사·부장집사 (예전 일정은 계정 id 가 없어 이름으로 확인, 학생 계정은 id 로만)"""
+    if not has(user, "plans_edit") or not p or p.get("dept_id") not in allowed_dept_ids(user):
+        return False
+    if is_full(user):
+        return True
+    if p.get("owner_id"):
+        return p["owner_id"] == user["id"]
+    return not user.get("student_id") and bool(p.get("owner")) and p["owner"] == user["name"]
 
 
 def owns_expense(user, e):

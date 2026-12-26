@@ -1,4 +1,6 @@
 """공통 화면 구성요소."""
+import uuid
+
 import dash_bootstrap_components as dbc
 from dash import html, dcc
 
@@ -32,7 +34,8 @@ def avatar(file_id, size=44):
 
 
 def note(msg, color="success", duration=4000):
-    return dbc.Alert(msg, color=color, dismissable=True, duration=duration, className="py-2")
+    # key 가 매번 달라야 앞 안내의 사라지는 타이머가 뒤에 나온 안내를 지우지 않음
+    return dbc.Alert(msg, key=uuid.uuid4().hex, color=color, dismissable=True, duration=duration, className="py-2")
 
 
 def field(label, component, width=12, md=6, help=None):

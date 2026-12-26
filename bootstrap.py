@@ -44,6 +44,9 @@ def file_allowed(user, file_id):
     for f in store.all("team_files"):
         if f.get("file_id") == file_id:
             return auth.can_view_group(user, store.get("groups", f.get("group_id")))
+    for f in store.all("feedback"):
+        if file_id in (f.get("image_ids") or "").split(","):
+            return auth.has(user, "feedback") and f.get("dept_id") in auth.allowed_dept_ids(user)
     return auth.is_full(user)
 
 

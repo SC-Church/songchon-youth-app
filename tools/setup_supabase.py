@@ -25,7 +25,8 @@ from data.supabase_store import SCHEMA, SupabaseStore, _q  # noqa: E402
 
 # 파일 id 가 들어 있는 컬럼과 Storage 폴더 종류
 FILE_COLUMNS = [("students", "photo_file_id", "photo"), ("expenses", "receipt_file_id", "receipt"),
-                ("documents", "file_id", "document"), ("reports", "sermon_file_id", "sermon")]
+                ("documents", "file_id", "document"), ("reports", "sermon_file_id", "sermon"),
+                ("feedback", "image_ids", "feedback")]
 
 
 def source_store(kind):
@@ -63,10 +64,7 @@ def migrate(dst, src_kind, force):
         print(f"  {t}: {len(rows)}건")
     moved = missing = 0
     for table, col, kind in FILE_COLUMNS:
-        for r in src.all(table):
-            fid = r.get(col)
-            if not fid:
-                continue
+        for fid in [i for r in src.all(table) for i in (r.get(col) or "").split(",") if i]:
             item = src.read_file(fid)
             if not item:
                 missing += 1

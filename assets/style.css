@@ -161,3 +161,8 @@ body {
 
 /* 예산 현황 표: 휴대폰에서 분류·날짜가 세로로 쪼개지지 않게 (세부내용만 줄바꿈) */
 .budget-table th, .budget-table td { white-space: nowrap; }
+
+/* 기능개선: 올리기 전 미리보기와 글 속 이미지 */
+.fb-preview img { height: 84px; max-width: 140px; object-fit: cover; border-radius: 6px; margin: 0 6px 6px 0; border: 1px solid #ddd; }
+.fb-images img { display: block; max-width: 100%; max-height: 520px; border-radius: 8px; border: 1px solid #e3e7ee; margin-bottom: 8px; }
+.fb-reply { background: #f6f1e4; border-left: 3px solid var(--holy-gold, #c5a059); border-radius: 4px; padding: 8px 12px; }
