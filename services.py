@@ -599,6 +599,76 @@ def create_team_accounts(user, g):
     return out
 
 
+def copy_groups(user, dept_id, team, src, dst):
+    """지난 학년도(src) 팀과 구성원을 새 학년도(dst)로 가져오기. 모임·자료·출석은 가져오지 않음.
+
+    학생은 새 학년도 명단에 있는 사람만 (졸업·이동 제외), 교사는 새 학년도에 섬기는 사람만.
+    같은 이름의 팀이 이미 있으면 빠진 구성원만 채우므로 여러 번 눌러도 중복되지 않음.
+    """
+    import auth
+    dst_groups = {g["name"]: g for g in store.find("groups", dept_id=dept_id, year=dst)}
+    out = {"groups": 0, "members": 0, "skipped": []}
+    ins = []
+    for g in store.find("groups", dept_id=dept_id, year=src):
+        if auth.group_team(g) != team:
+            continue
+        new = dst_groups.get(g["name"])
+        if new and auth.group_team(new) != team:
+            continue
+        if not new:
+            new = store.insert("groups", {"dept_id": dept_id, "year": dst, "name": g["name"], "kind": g["kind"],
+                                          "note": g.get("note", "")})
+            out["groups"] += 1
+        have = {p["key"] for p in group_people(new)}
+        for p in group_people(g):
+            x = p["person"]
+            if p["kind"] == "s":
+                rows = ([x] + [r for _, r in linked_students(x)]) if x else []
+                x = next((r for r in rows if r.get("year") == dst and r.get("status") not in ("졸업", "이동")), None)
+                keys = {"s:" + r["id"] for r in rows}
+            else:
+                keys = {p["key"]}
+                if x and (x.get("active") == "N" or not auth.in_year(x, dst)):
+                    x = None
+            if keys & have:
+                continue
+            if not x:
+                out["skipped"].append(p["person"].get("name", "(삭제됨)"))
+                continue
+            have.add(f"{p['kind']}:{x['id']}")
+            ins.append({"group_id": new["id"], "student_id" if p["kind"] == "s" else "staff_id": x["id"],
+                        "position": p["position"]})
+            if p["kind"] == "s":  # 로그인 계정도 새 학년도 명단에 나오게
+                for a in student_accounts(r["id"] for r in rows):
+                    ys = auth.staff_years(a)
+                    if ys and dst not in ys:
+                        store.update("staff", a["id"], {"years": ",".join(sorted(ys + [dst]))})
+    store.insert_many("group_members", ins)
+    out["members"] = len(ins)
+    audit(user, "팀가져오기", "groups", dept_id, f"{src}→{dst} {team} 팀 {out['groups']} 구성원 {len(ins)}")
+    return out
+
+
+def group_record_counts(gid):
+    return {k: len(store.find(t, group_id=gid)) for k, t in
+            (("구성원", "group_members"), ("모임", "team_meetings"), ("자료", "team_files"), ("출석", "team_attendance"))}
+
+
+def delete_group(user, g):
+    """팀과 그 팀의 구성원·모임·자료·출석을 모두 삭제. 다른 팀이 없는 학생의 로그인은 중지"""
+    for f in store.find("team_files", group_id=g["id"]):
+        store.delete_file(f["file_id"])
+    students = [m["student_id"] for m in store.find("group_members", group_id=g["id"]) if m.get("student_id")]
+    counts = group_record_counts(g["id"])
+    for t in ("team_files", "team_attendance", "team_meetings", "group_members"):
+        store.delete_many(t, [r["id"] for r in store.find(t, group_id=g["id"])])
+    store.delete("groups", g["id"])
+    for sid in students:
+        close_account_if_no_team(sid)
+    audit(user, "팀삭제", "groups", g["id"],
+          f"{g.get('year')} {g['name']} " + " ".join(f"{k} {n}" for k, n in counts.items()))
+
+
 def close_account_if_no_team(student_id):
     """모든 팀에서 빠진 학생의 계정은 사용 중지"""
     import auth

@@ -52,7 +52,7 @@ def layout(team, gid=None, date=None):
     if not groups:
         return ui.page(TITLE[team], html.Div(id="gp-msg"),
                        dbc.Alert(f"{auth.current_year()}학년도에 등록된 {TITLE[team]}이 없습니다. " +
-                                 ("아래에서 팀을 먼저 만들어주세요." if manage else "전도사님이나 부장집사님께 등록을 요청하세요."),
+                                 ("아래에서 지난 학년도 팀을 가져오거나 새 팀을 만들어주세요." if manage else "전도사님이나 부장집사님께 등록을 요청하세요."),
                                  color="info"),
                        _group_form(team, None) if manage else None, subtitle=subtitle)
     g = next((x for x in groups if x["id"] == gid), groups[0])
@@ -145,20 +145,41 @@ def _member_form(u, dept):
 
 
 def _group_form(team, g):
-    """팀 추가 / 선택한 팀의 이름·종류 수정"""
+    """지난 학년도 팀 가져오기 / 팀 추가 / 선택한 팀의 이름·종류 수정·삭제"""
+    dept, year = auth.current_dept_id(auth.current_user()), auth.current_year()
+    years = sorted({x["year"] for x in store.find("groups", dept_id=dept)
+                    if x.get("year", "") < year and auth.group_team(x) == team}, reverse=True)
+    copy = dbc.Card(dbc.CardBody([
+        html.Div("지난 학년도 팀 가져오기", className="fw-bold mb-2"),
+        html.Div([dbc.Select(id="gp-src", options=[{"label": f"{y}학년도", "value": y} for y in years], value=years[0],
+                             size="sm", style={"maxWidth": "140px"}, className="me-2"),
+                  dbc.Button(f"{year}학년도로 가져오기", id={"type": "gp-copy", "team": team}, size="sm", color="primary")],
+                 className="d-flex align-items-center"),
+        html.Div("팀과 구성원만 가져옵니다(모임·자료·출석 제외). 졸업·이동했거나 새 학년도 명단에 없는 사람은 빠집니다. "
+                 "이미 있는 팀에는 빠진 구성원만 채웁니다.", className="small text-muted mt-2"),
+    ]), className="mb-3 bg-light") if years else None
+    remove = None
+    if g:
+        n = sv.group_record_counts(g["id"])
+        remove = html.Span(dcc.ConfirmDialogProvider(
+            dbc.Button("선택한 팀 삭제", size="sm", color="outline-danger"), id="gp-del",
+            message=f"{g.get('year')}학년도 '{g['name']}' 팀을 삭제할까요?\n"
+                    + ", ".join(f"{k} {v}건" for k, v in n.items())
+                    + "이 모두 삭제되며 되돌릴 수 없습니다.\n학생·교사 정보는 지워지지 않지만, "
+                      "다른 팀이 없는 학생은 로그인이 중지됩니다."), className="d-inline-block ms-2")
     kind = (g or {}).get("kind") or ("임원" if team == "officers" else "예배팀")
-    return dbc.Card(dbc.CardBody([
-        html.Div("팀 추가·수정", className="fw-bold mb-2"),
+    return html.Div([copy, dbc.Card(dbc.CardBody([
+        html.Div("팀 추가·수정·삭제", className="fw-bold mb-2"),
         dbc.Row([ui.field("이름", dbc.Input(id="gp-name", value=(g or {}).get("name", ""),
                                           placeholder="예: 학생회 임원단, 찬양팀"), md=6, width=7),
                  ui.field("종류", dbc.Select(id="gp-kind", options=ui.list_opts(GROUP_KINDS), value=kind), md=6, width=5)]),
         html.Div("종류가 '임원'이면 임원팀 탭에, 나머지는 예배팀 탭에 나옵니다.", className="small text-muted mb-2"),
         dbc.Button("선택한 팀 수정", id="gp-edit", size="sm", color="outline-primary", className="me-2",
                    style=None if g else {"display": "none"}),
-        dbc.Button("새 팀으로 추가", id="gp-add", size="sm", color="primary"),
+        dbc.Button("새 팀으로 추가", id="gp-add", size="sm", color="primary"), remove,
         html.Div(dbc.Select(id="gp-cur", options=[{"label": "-", "value": (g or {}).get("id", "")}],
                             value=(g or {}).get("id", "")), style={"display": "none"}),
-    ]), className="mb-3 bg-light")
+    ]), className="mb-3 bg-light")])
 
 
 # ---------------------------------------------------------------- 권한 확인
@@ -494,6 +515,38 @@ def save_group(n1, n2, name, kind, gid):
     g = store.insert("groups", {"dept_id": dept, "name": name, "kind": kind, "year": year})
     sv.audit(u, "그룹추가", "groups", g["id"], name)
     return _group_saved(g, f"'{name}' 팀을 만들었습니다.")
+
+
+@callback(Output("gp-msg", "children", allow_duplicate=True), Input({"type": "gp-copy", "team": ALL}, "n_clicks"),
+          State("gp-src", "value"), prevent_initial_call=True)
+def copy_groups(clicks, src):
+    u = auth.current_user()
+    if not any(clicks or []) or not ctx.triggered_id or not auth.has(u, "groups_edit"):
+        raise PreventUpdate
+    team, dst = ctx.triggered_id["team"], auth.current_year()
+    if team not in TITLE or not auth.valid_year(src) or src >= dst:
+        return ui.note("가져올 학년도를 선택하세요.", "danger")
+    r = sv.copy_groups(u, auth.current_dept_id(u), team, src, dst)
+    msg = f"{src}학년도에서 새 팀 {r['groups']}개, 구성원 {r['members']}명을 가져왔습니다."
+    if r["skipped"]:
+        msg += f" {dst}학년도 명단에 없어 빠진 사람: {', '.join(r['skipped'])}."
+    return ui.note([msg + " ", html.A(f"{TITLE[team]} 열기", href=f"/{team}")],
+                   "warning" if r["skipped"] else "success", duration=None)
+
+
+@callback(Output("gp-msg", "children", allow_duplicate=True), Input("gp-del", "submit_n_clicks"),
+          State("tm-group", "value"), State("tm-team", "data"), prevent_initial_call=True)
+def delete_group(n, gid, team):
+    if not n:
+        raise PreventUpdate
+    u, g = _view(gid)
+    if not auth.has(u, "groups_edit"):
+        raise PreventUpdate
+    try:
+        sv.delete_group(u, g)
+    except Exception as e:
+        return ui.note(f"삭제 실패: {e}", "danger", 8000)
+    return dcc.Location(id="gp-gone", href=f"/{team}", refresh=True)
 
 
 @callback(Output("gp-msg", "children", allow_duplicate=True), Input("gm-add", "n_clicks"), State("tm-group", "value"),
