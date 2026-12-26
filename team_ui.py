@@ -58,7 +58,7 @@ def layout(team, gid=None, date=None):
     g = next((x for x in groups if x["id"] == gid), groups[0])
     d = date if sv.parse_date(date) else _default_date(g["id"])
     tabs = [dbc.Tab(html.Div([html.Div(id="gp-msg"), html.Div(id="gp-list"),
-                              _member_form(g, manage, auth.can_manage_members(u, g)) if auth.can_add_members(u, g) else None,
+                              _member_form(g, manage) if auth.can_manage_members(u, g) else None,
                               _group_form(team, g) if manage else None], className="pt-3"),
                     label="구성원", tab_id="members"),
             dbc.Tab(html.Div(_meeting_tab(team, u, g, d), className="pt-3"), label="모임·출석", tab_id="meeting"),
@@ -136,7 +136,7 @@ def _candidates(g):
             for s in students] + [{"label": f"(교사) {s['name']}", "value": "t:" + s["id"]} for s in staff]
 
 
-def _member_form(g, manage, accounts):
+def _member_form(g, manage):
     people = _candidates(g)
     return dbc.Card(dbc.CardBody([
         html.Div("구성원 추가", className="fw-bold mb-2"),
@@ -144,13 +144,12 @@ def _member_form(g, manage, accounts):
                  ui.field("역할", dbc.Input(id="gm-pos", placeholder="회장/인도/건반"), md=6, width=5)]),
         dbc.Button("구성원 추가", id="gm-add", size="sm", color="primary", className="me-2"),
         dbc.Button([html.I(className="bi bi-key me-1"), "학생 로그인 계정 만들기"], id="gm-accounts", size="sm",
-                   color="outline-primary") if accounts else None,
+                   color="outline-primary"),
         html.Div(f"이 팀 학생 중 계정이 없는 학생에게 계정을 만듭니다. 아이디는 학생 휴대폰 번호, 처음 비밀번호는 "
                  f"{config.INITIAL_PASSWORD}입니다. " + ("비밀번호 재설정·사용 중지는 '교사' 화면에서 합니다." if manage else ""),
-                 className="small text-muted mt-2") if accounts else None,
+                 className="small text-muted mt-2"),
         None if manage else
-        html.Div(("비밀번호 재설정과 사용 중지는" if accounts else "로그인 계정 만들기와 구성원 빼기는") +
-                 " 전도사님·부장집사님께 요청하세요.", className="small text-muted mt-2"),
+        html.Div("비밀번호 재설정과 사용 중지는 전도사님·부장집사님께 요청하세요.", className="small text-muted mt-2"),
     ]), className="my-3 bg-light")
 
 
@@ -567,7 +566,7 @@ def add_member(n, gid, person, pos):
     if not n:
         raise PreventUpdate
     u, g = _view(gid)
-    if not auth.can_add_members(u, g):
+    if not auth.can_manage_members(u, g):
         raise PreventUpdate
     label = next((p["label"] for p in _candidates(g) if p["value"] == person), None)
     if not label:
