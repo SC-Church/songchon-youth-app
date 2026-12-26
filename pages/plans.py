@@ -68,9 +68,10 @@ def layout(**_):
     return ui.page("일정·자료실", html.Div(id="pl-msg"),
                    dbc.Select(id="pl-year", options=ui.list_opts(years), value=str(y), className="mb-3", style={"maxWidth": "140px"}),
                    modal,
-                   dbc.Tabs([dbc.Tab(html.Div(cal, className="pt-3"), label="달력"),
-                             dbc.Tab(html.Div([html.Div(id="pl-list")], className="pt-3"), label="연간 계획"),
-                             dbc.Tab(html.Div([html.Div(id="dc-list"), doc_form], className="pt-3"), label="자료실")]))
+                   dbc.Tabs([dbc.Tab(html.Div(cal, className="pt-3"), label="달력", tab_id="cal"),
+                             dbc.Tab(html.Div([html.Div(id="pl-list")], className="pt-3"), label="연간 계획", tab_id="year"),
+                             dbc.Tab(html.Div([html.Div(id="dc-list"), doc_form], className="pt-3"), label="자료실", tab_id="docs")],
+                            active_tab="cal"))  # 정해 두지 않으면 메뉴로 들어왔을 때 아무 탭도 안 열림
 
 
 @callback(Output("pl-list", "children"), Output("dc-list", "children"), Input("pl-year", "value"), Input("pl-msg", "children"))
