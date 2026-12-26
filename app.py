@@ -268,7 +268,7 @@ NAV = [
     ("/feedback", "기능개선", "bi-lightbulb", "feedback"),
     ("/admin", "설정", "bi-gear", "admin"),
 ]
-BOTTOM = ["/", "/attendance", "/students", "/alerts", "/plans"]
+BOTTOM = ["/", "/attendance", "/students", "/alerts", "/plans", "/feedback"]
 
 
 def serve_layout():

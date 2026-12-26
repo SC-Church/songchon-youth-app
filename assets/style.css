@@ -10,7 +10,8 @@ body { background:#f4f6fa; font-family: -apple-system, "Apple SD Gothic Neo", "M
 
 
 .bottom-nav { position: fixed; bottom: 0; left: 0; right: 0; background:#fff; border-top:1px solid #dde3ec; display:flex; z-index:1030; padding-bottom: env(safe-area-inset-bottom); }
-.bottom-nav a { flex:1; text-align:center; padding:8px 0 6px; color:#5b6b80; text-decoration:none; font-size:.72rem; }
+.bottom-nav a { flex:1; text-align:center; padding:8px 0 6px; color:#5b6b80; text-decoration:none; font-size:.72rem; white-space:nowrap; min-width:0; }
+@media (max-width: 359px) { .bottom-nav a { font-size:.64rem; } }
 .bottom-nav a i { display:block; font-size:1.3rem; }
 .bottom-nav a.active { color:#0d6efd; }
 .card { border-radius: 12px; border: none; }
