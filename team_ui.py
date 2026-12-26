@@ -58,7 +58,7 @@ def layout(team, gid=None, date=None):
     g = next((x for x in groups if x["id"] == gid), groups[0])
     d = date if sv.parse_date(date) else _default_date(g["id"])
     tabs = [dbc.Tab(html.Div([html.Div(id="gp-msg"), html.Div(id="gp-list"),
-                              _member_form(u, dept) if manage else None,
+                              _member_form(g, manage) if auth.can_add_members(u, g) else None,
                               _group_form(team, g) if manage else None], className="pt-3"),
                     label="구성원", tab_id="members"),
             dbc.Tab(html.Div(_meeting_tab(team, u, g, d), className="pt-3"), label="모임·출석", tab_id="meeting"),
@@ -124,23 +124,31 @@ def _meeting_tab(team, u, g, d):
     ]
 
 
-def _member_form(u, dept):
-    staff = [s for s in store.all("staff") if s.get("active") != "N" and not s.get("student_id") and auth.in_year(s)
-             and (not s.get("dept_ids") or dept in s["dept_ids"].split(","))]
+def _candidates(g):
+    """이 팀에 넣을 수 있는 사람 [{label, value}]: 그 학년도 부서 학생(이름·반만)과 교사"""
     cn = sv.class_name_map()
-    people = [{"label": f"(학생) {s['name']} {cn.get(s.get('class_id'), '')}".strip(), "value": "s:" + s["id"]}
-              for s in sv.visible_students(u, dept)] + \
-             [{"label": f"(교사) {s['name']}", "value": "t:" + s["id"]} for s in sorted(staff, key=lambda s: s["name"])]
+    students = sorted((s for s in sv.year_students(g["dept_id"], g["year"]) if s.get("status") not in ("졸업", "이동")),
+                      key=lambda s: s["name"])
+    staff = sorted((s for s in store.all("staff") if s.get("active") != "N" and not s.get("student_id")
+                    and auth.in_year(s, g["year"])
+                    and (not s.get("dept_ids") or g["dept_id"] in s["dept_ids"].split(","))), key=lambda s: s["name"])
+    return [{"label": f"(학생) {s['name']} {cn.get(s.get('class_id'), '')}".strip(), "value": "s:" + s["id"]}
+            for s in students] + [{"label": f"(교사) {s['name']}", "value": "t:" + s["id"]} for s in staff]
+
+
+def _member_form(g, manage):
+    people = _candidates(g)
     return dbc.Card(dbc.CardBody([
         html.Div("구성원 추가", className="fw-bold mb-2"),
         dbc.Row([ui.field("사람", dbc.Select(id="gm-person", options=people), md=6, width=7),
                  ui.field("역할", dbc.Input(id="gm-pos", placeholder="회장/인도/건반"), md=6, width=5)]),
         dbc.Button("구성원 추가", id="gm-add", size="sm", color="primary", className="me-2"),
         dbc.Button([html.I(className="bi bi-key me-1"), "학생 로그인 계정 만들기"], id="gm-accounts", size="sm",
-                   color="outline-primary"),
+                   color="outline-primary") if manage else None,
         html.Div(f"이 팀 학생 중 계정이 없는 학생에게 계정을 만듭니다. 아이디는 학생 휴대폰 번호, 처음 비밀번호는 "
                  f"{config.INITIAL_PASSWORD}입니다. 비밀번호 재설정·사용 중지는 '교사' 화면에서 합니다.",
-                 className="small text-muted mt-2"),
+                 className="small text-muted mt-2") if manage else
+        html.Div("로그인 계정 만들기와 구성원 빼기는 전도사님·부장집사님께 요청하세요.", className="small text-muted mt-2"),
     ]), className="my-3 bg-light")
 
 
@@ -555,14 +563,18 @@ def add_member(n, gid, person, pos):
     if not n:
         raise PreventUpdate
     u, g = _view(gid)
-    if not auth.has(u, "groups_edit"):
+    if not auth.can_add_members(u, g):
         raise PreventUpdate
-    if not person:
+    label = next((p["label"] for p in _candidates(g) if p["value"] == person), None)
+    if not label:
         return ui.note("추가할 사람을 선택하세요.", "danger")
+    if "회장" in (pos or "") and auth.is_member_role(u):  # 회장 역할은 구성원 추가 권한이 따라옴
+        return ui.note("회장·부회장 역할은 선생님만 정할 수 있습니다.", "danger")
     if any(p["key"] == person for p in sv.group_people(g)):
         return ui.note("이미 구성원입니다.", "danger")
     kind, pid = person.split(":", 1)
     store.insert("group_members", {"group_id": gid, "student_id" if kind == "s" else "staff_id": pid, "position": pos or ""})
+    sv.audit(u, "팀구성원추가", "group_members", gid, f"{g['name']} {label}")
     return ui.note("구성원을 추가했습니다.")
 
 

@@ -32,7 +32,7 @@ PERMS = {
     "staff_manage": FULL,
     "officers": {"admin", "head", "teacher", "assistant", "officer", "viewer"},             # 임원팀 화면
     "worship": {"admin", "head", "teacher", "assistant", "officer", "worship", "viewer"},   # 예배팀 화면
-    "groups_edit": FULL,      # 팀 만들기·구성원 관리 (모임·출석 입력은 can_run_group)
+    "groups_edit": FULL,      # 팀 만들기·구성원 빼기 (모임·출석 입력은 can_run_group, 구성원 추가는 can_add_members)
     "plans": ALL,
     "plans_edit": FULL,
     "docs": ALL,
@@ -272,6 +272,33 @@ def can_view_group(user, g):
     return bool(g) and has(user, group_team(g)) and g.get("dept_id") in allowed_dept_ids(user)
 
 
+def _team_ministry(user, team):
+    """사역란에 그 팀이 적힌 담당자인지"""
+    words = ("임원",) if team == "officers" else ("예배팀", "찬양팀")
+    return any(w in (user.get("ministry") or "") for w in words)
+
+
+def is_president(user, g):
+    """이 임원팀의 회장인 학생인지 (부회장 제외)"""
+    if not user.get("student_id") or group_team(g) != "officers":
+        return False
+    import services
+    ids = services.person_ids(user["student_id"])
+    return any(m.get("student_id") in ids and "회장" in m.get("position", "") and "부회장" not in m.get("position", "")
+               for m in store.find("group_members", group_id=g["id"]))
+
+
+def can_add_members(user, g):
+    """구성원 추가: 전도사·부장집사, 그 팀 담당교사(사역란), 임원팀은 회장도. 빼기·팀 관리는 groups_edit"""
+    if not can_view_group(user, g) or user.get("role") == "viewer":
+        return False
+    if is_full(user):
+        return True
+    if is_member_role(user):
+        return is_president(user, g)
+    return _team_ministry(user, group_team(g))
+
+
 def can_run_group(user, g):
     """모임 계획·결과, 자료, 출석을 입력할 수 있는지:
     전도사·부장, 그 팀 구성원인 학생 계정, 그 팀 역할(임원/예배팀원), 사역란(staff.ministry)에 그 팀이 적힌 사람, 그룹 구성원으로 등록된 교사"""
@@ -282,7 +309,6 @@ def can_run_group(user, g):
         return team in member_teams(user, g.get("year"))
     if is_full(user) or user.get("role") == {"officers": "officer", "worship": "worship"}[team]:
         return True
-    words = ("임원",) if team == "officers" else ("예배팀", "찬양팀")
-    if any(w in (user.get("ministry") or "") for w in words):
+    if _team_ministry(user, team):
         return True
     return any(m.get("staff_id") == user["id"] for m in store.find("group_members", group_id=g["id"]))
