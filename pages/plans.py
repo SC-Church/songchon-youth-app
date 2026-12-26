@@ -15,9 +15,16 @@ from data.schema import DOC_CATEGORIES, PLAN_CATEGORIES
 
 dash.register_page(__name__, path="/plans", title="일정·자료", name="일정·자료")
 
-ADD_TITLE = html.Div("일정 추가", className="fw-bold mb-2 pt-3 border-top")
 WEEK = ["일", "월", "화", "수", "목", "금", "토"]
 CAT_COLOR = {"예배": "primary", "행사": "success", "수련회": "danger", "교육": "info", "봉사": "warning", "기타": "secondary"}
+
+
+def _owner(name):
+    return html.Div(f"등록자: {name or '기록 없음'}", className="small-muted")
+
+
+def _add_title(u):
+    return html.Div([html.Div("일정 추가", className="fw-bold"), _owner(u["name"])], className="mb-2 pt-3 border-top")
 
 
 def layout(**_):
@@ -32,7 +39,7 @@ def layout(**_):
                    {d.get("year") for d in store.find("documents", dept_id=dept)} | {str(y), str(y + 1)}, reverse=True)
     plan_form = html.Div([
         dcc.Store(id="pl-edit", data=""),  # 수정 중인 일정 id (비어 있으면 새 일정)
-        html.Div(ADD_TITLE, id="pl-form-title"),
+        html.Div(_add_title(u), id="pl-form-title"),
         dbc.Row([ui.field("시작일", dbc.Input(id="pl-date", type="date"), md=6, width=6),
                  ui.field("종료일 (하루면 비움)", dbc.Input(id="pl-end", type="date"), md=6, width=6),
                  ui.field("시작 시간 (종일이면 비움)", dbc.Input(id="pl-time", type="time"), md=6, width=6),
@@ -92,10 +99,11 @@ def render(year, _):
     for p in plans:
         prow.append([html.Span(sv.plan_when(p), className="text-muted" if (p.get("end_date") or p["date"]) < t else "fw-bold"),
                      ui.badge(p.get("category", ""), "light", "text-dark"), p["title"], p.get("description", ""),
+                     html.Span(p.get("owner") or "-", className="small-muted text-nowrap"),
                      html.Div([_edit_button(p, "list"),
                                dbc.Button("삭제", id={"type": "pl-del", "id": p["id"]}, size="sm", color="link",
                                           className="text-danger p-0")], className="text-nowrap") if auth.can_edit_plan(u, p) else ""])
-    plan_view = ui.table(["날짜", "구분", "제목", "내용", ""], prow) if prow else dbc.Alert("등록된 일정이 없습니다.", color="light")
+    plan_view = ui.table(["날짜", "구분", "제목", "내용", html.Span("등록자", className="text-nowrap"), ""], prow) if prow else dbc.Alert("등록된 일정이 없습니다.", color="light")
     docs = [d for d in store.find("documents", dept_id=dept) if d.get("year") == year]
     if auth.is_member_role(u):
         docs = [d for d in docs if d.get("share_officer") == "Y"]
@@ -295,13 +303,13 @@ def open_day(clicks):
                        html.B(p["title"]),
                        html.Span(f" ({sv.plan_when(p)})" if p.get("end_date") else f" {sv.plan_when(p, d)}", className="small-muted"),
                        html.Div(p.get("description", ""), className="small text-muted"),
-                       html.Div(f"등록: {p['owner']}", className="small-muted") if p.get("owner") else None,
+                       _owner(p.get("owner")),
                        html.Div([_edit_button(p, "day"),
                                  dbc.Button("삭제", id={"type": "pl-del", "id": p["id"]}, size="sm", color="link",
                                             className="text-danger p-0")]) if auth.can_edit_plan(u, p) else None], className="mb-2")
              for p in evs] or [html.Div("등록된 일정이 없습니다.", className="text-muted small")]
     title = f"{day.month}월 {day.day}일 ({WEEK[(day.weekday() + 1) % 7]})"
-    return True, title, items, d, "", "", "", "", "", "행사", "", ADD_TITLE, "추가", ""
+    return True, title, items, d, "", "", "", "", "", "행사", "", _add_title(u), "추가", ""
 
 
 @callback(*[Output(i, k, allow_duplicate=True) for i, k in FORM], Output("pl-form-msg", "children", allow_duplicate=True),
@@ -315,7 +323,8 @@ def open_edit(clicks):
     if not p:
         raise PreventUpdate
     return (True, "일정 수정", "", p["date"], p.get("end_date", ""), p["title"], p.get("description", ""),
-            p.get("time", ""), p.get("end_time", ""), p.get("category") or "기타", p["id"], "", "저장", "")
+            p.get("time", ""), p.get("end_time", ""), p.get("category") or "기타", p["id"],
+            html.Div(_owner(p.get("owner")), className="mb-2"), "저장", "")
 
 
 @callback(Output("pl-modal", "is_open", allow_duplicate=True), Input("pl-msg", "children"), prevent_initial_call=True)
