@@ -431,18 +431,19 @@ def purge_expired(user):
     """졸업/이동 후 보관기간이 지난 학생 개인정보 파기(이름 외 정보 삭제) — 지난 학년도 기록도 함께"""
     years = to_int(store.setting("retention_years"), 3)
     limit = today() - timedelta(days=365 * years)
-    by_id = {s["id"]: s for s in store.all("students")}
     targets, seen = [], set()
-    for s in by_id.values():
+    for s in store.all("students"):
         if s.get("status") in ("졸업", "이동") and s.get("left_at"):
             d = parse_date(s["left_at"])
             if d and d < limit:
-                x = s
-                while x and x["id"] not in seen:  # 지난 학년도의 같은 학생
-                    seen.add(x["id"])
-                    if x.get("phone") != "(파기됨)":
-                        targets.append(x)
-                    x = by_id.get(x.get("prev_id"))
+                others = [r for _, r in linked_students(s)]
+                if any(r.get("year", "") > s.get("year", "") for r in others):
+                    continue  # 정보를 같이 쓰므로 가장 최근 학년도 기록을 기준으로 판단
+                for x in [s] + others:
+                    if x["id"] not in seen:
+                        seen.add(x["id"])
+                        if x.get("phone") != "(파기됨)":
+                            targets.append(x)
     clear = ["phone", "birth", "school", "father_name", "father_phone", "mother_name",
              "mother_phone", "address", "note"]
     upd = []
@@ -488,6 +489,140 @@ def linked_students(s):
     return sorted(((r.get("year", ""), r) for r in out), key=lambda x: x[0])
 
 
+# 학년도가 바뀌어도 같은 학생이면 똑같이 유지하는 정보.
+# 나머지(학년도·반·학년·상태·부서·left_at)는 학년도마다 따로 관리
+SHARED_FIELDS = ["name", "gender", "birth", "phone", "school", "father_name", "father_phone",
+                 "mother_name", "mother_phone", "address", "photo_file_id", "baptism",
+                 "consent_privacy", "consent_photo", "consent_date", "consent_guardian",
+                 "note", "registered_at"]
+CONSENT_FIELDS = ["consent_privacy", "consent_photo", "consent_date", "consent_guardian"]
+
+
+def update_student(sid, changes):
+    """학생 정보 수정. 바뀐 공통 정보(사진·연락처 등)는 다른 학년도의 같은 학생에게도 반영"""
+    s = store.get("students", sid)
+    if not s:
+        return
+    shared = {k: v for k, v in changes.items() if k in SHARED_FIELDS and str(v or "") != s.get(k, "")}
+    others = [r for _, r in linked_students(s)] if shared else []
+    if others:
+        shared["updated_at"] = now_str()
+    store.update_many("students", [(sid, changes)] + [(r["id"], shared) for r in others])
+    if "photo_file_id" in shared:
+        for fid in {r.get("photo_file_id") for r in [s] + others}:
+            delete_photo_if_unused(fid)
+
+
+def merge_shared(rows):
+    """같은 학생의 학년도별 줄 → 합친 공통 정보. 최근 학년도 값을 쓰고 빈칸은 다른 학년도 값으로 채움"""
+    rows = sorted(rows, key=lambda r: r.get("year", ""), reverse=True)
+    out = {k: next((r[k] for r in rows if r.get(k)), "") for k in SHARED_FIELDS}
+    out["registered_at"] = min((r["registered_at"] for r in rows if r.get("registered_at")), default="")
+    # 동의 항목은 한 묶음: 동의한 기록이 있는 가장 최근 학년도의 것
+    agreed = next((r for r in rows if "Y" in (r.get("consent_privacy"), r.get("consent_photo"))), None)
+    if agreed:
+        out.update({k: agreed.get(k, "") for k in CONSENT_FIELDS})
+    notes = []  # 참고사항은 서로 다르면 모두 남김
+    for r in rows:
+        n = (r.get("note") or "").strip()
+        if n and not any(n in x for x in notes):
+            notes = [x for x in notes if x not in n] + [n]
+    out["note"] = " / ".join(notes)
+    return out
+
+
+def plan_student_links(dept_id=None, sync_all=False):
+    """저장하지 않고 계획만: ({학생id: 이어 줄 지난 학년도 학생id}, {학생id: 바꿀 값})
+
+    이름이 같고 생년월일 또는 전화번호가 같은 학생이 앞 학년도에 한 명뿐일 때 잇는다.
+    비교할 정보가 비어 있으면, 바로 앞 학년도의 한 학년 아래에 같은 이름이 서로 한 명뿐일 때만 잇는다.
+    sync_all 이면 이미 이어진 학생의 서로 다른 정보도 맞춘다.
+    """
+    rows = {s["id"]: s for s in store.all("students") if not dept_id or s.get("dept_id") == dept_id}
+    links = {}
+    claimed = {s["prev_id"] for s in rows.values() if s.get("prev_id") in rows}
+
+    def same(a, b):
+        if a.get("dept_id") != b.get("dept_id") or a["name"].strip() != b["name"].strip():
+            return False
+        if any(a.get(k) and b.get(k) and a[k] != b[k] for k in ("birth", "gender")):
+            return False
+        return bool(a.get("birth") and a["birth"] == b.get("birth")) or \
+            bool(digits(a.get("phone")) and digits(a["phone"]) == digits(b.get("phone")))
+
+    class_grade = {c["id"]: c.get("grade", "") for c in store.all("classes")}
+    names = {}
+    for s in rows.values():
+        names.setdefault((s.get("dept_id"), s.get("year"), s.get("name", "").strip()), []).append(s)
+
+    def grade(s):
+        return class_grade.get(s.get("class_id")) or s.get("grade", "")
+
+    def promoted_from(s):
+        """정보가 비어 있는 학생: 이름·성별이 같고 정확히 한 학년 진급한 지난 학년도 학생"""
+        def of(year):
+            return names.get((s.get("dept_id"), str(year), s["name"].strip()), [])
+        prev = of(to_int(s.get("year")) - 1)
+        if len(prev) != 1 or len(of(s.get("year"))) != 1:
+            return []
+        p = prev[0]
+        if grade(p) not in GRADE_ORDER or next_grade(grade(p)) != grade(s):
+            return []
+        if any(p.get(k) and s.get(k) and p[k] != s[k] for k in ("birth", "gender")) or \
+                (digits(p.get("phone")) and digits(s.get("phone"))):
+            return []  # 전화번호가 둘 다 있는데 same() 이 아니면 다른 사람일 수 있음
+        return [p]
+
+    for s in sorted(rows.values(), key=lambda r: r.get("year", "")):
+        if s.get("prev_id") in rows or not s.get("name", "").strip():
+            continue
+        cand = [r for r in rows.values() if r.get("year", "") < s.get("year", "") and same(s, r)]
+        last = max((r["year"] for r in cand), default="")
+        cand = [r for r in cand if r["year"] == last] or promoted_from(s)
+        twins = [r for r in rows.values() if r.get("year") == s.get("year") and same(s, r)]
+        if len(cand) == 1 and len(twins) <= 1 and cand[0]["id"] not in claimed:
+            links[s["id"]] = cand[0]["id"]
+            claimed.add(cand[0]["id"])
+
+    def root(sid):
+        seen = set()
+        while sid not in seen:
+            seen.add(sid)
+            prev = links.get(sid) or rows[sid].get("prev_id")
+            if prev not in rows:
+                break
+            sid = prev
+        return sid
+
+    people = {}
+    for sid in rows:
+        people.setdefault(root(sid), []).append(rows[sid])
+    changes = {sid: {"prev_id": prev} for sid, prev in links.items()}
+    for group in people.values():
+        if len(group) < 2 or not (sync_all or any(r["id"] in links for r in group)):
+            continue
+        if any(r.get("phone") == "(파기됨)" for r in group):
+            continue
+        merged = merge_shared(group)
+        for r in group:
+            diff = {k: v for k, v in merged.items() if v != r.get(k, "")}
+            if diff:
+                changes.setdefault(r["id"], {}).update(diff)
+    return links, changes
+
+
+def link_students(dept_id=None, sync_all=False):
+    """다른 학년도의 같은 학생을 찾아 잇고 사진·개인정보를 맞춤. 새로 이은 학생 수를 반환"""
+    links, changes = plan_student_links(dept_id, sync_all)
+    if not changes:
+        return 0
+    old = {store.get("students", sid).get("photo_file_id") for sid, ch in changes.items() if "photo_file_id" in ch}
+    store.update_many("students", [(sid, {**ch, "updated_at": now_str()}) for sid, ch in changes.items()])
+    for fid in old:
+        delete_photo_if_unused(fid)
+    return len(links)
+
+
 # ---------------- 새 학년도 ----------------
 GRADE_ORDER = ["초1", "초2", "초3", "초4", "초5", "초6", "중1", "중2", "중3", "고1", "고2", "고3"]
 
@@ -512,6 +647,7 @@ def start_year(user, dept_id, src, dst, promote=True, carry_staff=True):
     - 교사: carry_staff 면 지난 학년도 교사를 새 학년도 명단에 넣고 같은 이름의 반 담당을 이어감
     """
     import auth
+    link_students(dept_id)  # 새 학년도에 직접 등록해 둔 학생이 두 번 생기지 않도록 먼저 이음
     src_classes = auth.year_classes(dept_id, src, include_inactive=False)
     dst_classes = auth.year_classes(dept_id, dst)
     by_name = {c["name"]: c for c in dst_classes}

@@ -148,6 +148,7 @@ def import_students(contents, filename):
                      "registered_at": sv.today().isoformat(), "updated_at": now_str()})
         existing.add((name, rec["phone"]))
     store.insert_many("students", rows)
+    sv.link_students(dept)
     sv.audit(u, "학생 엑셀등록", "students", "", f"{len(rows)}명")
     msg = f"{len(rows)}명을 등록했습니다. 중복으로 건너뜀 {skipped}명."
     if new_classes:

@@ -1,7 +1,7 @@
 """교적부 엑셀(xlsx)로 청소년부 한 학년도의 학생 정보를 새로 입력합니다.
 
 그 학년도의 기존 학생과 학생에 딸린 기록(출석, 심방, 새친구, 반 이동 이력, 그룹 멤버, 사진)은 삭제합니다.
-다른 학년도 학생은 건드리지 않습니다.
+다른 학년도 학생은 지우지 않으며, 같은 학생이면 이어서 사진·개인정보를 맞춥니다.
 
     python tools/import_students_xlsx.py 2027 "부서/청소년부/2027/2027년 송촌장로교회 청소년부 교적부.xlsx"
 """
@@ -16,6 +16,7 @@ import openpyxl  # noqa: E402
 
 from data import store  # noqa: E402
 from data.base import new_id  # noqa: E402
+import services as sv  # noqa: E402
 
 DEPT_NAME = "청소년부"
 GRADES = ["중1", "중2", "중3", "고1", "고2", "고3"]
@@ -168,7 +169,7 @@ def main(year, path):
             "registered_at": today,
         })
     store.insert_many("students", new_rows)
-    print(f"students: {len(new_rows)}명 입력")
+    print(f"students: {len(new_rows)}명 입력, 다른 학년도와 이어진 학생 {sv.link_students(dept_id)}명")
     for label in labels:
         print(f"  {class_name(*class_key(label))}: {sum(1 for r in rows if label_of(r) == label)}명")
 

@@ -109,6 +109,7 @@ def add(n, name, gender, school, phone, parent, d, inviter, cid, care, mode):
     store.insert("newcomers", {"student_id": s["id"], "dept_id": dept, "first_visit": d or sv.today().isoformat(),
                                "inviter": inviter or "", "stage": "등록", "care_staff_id": care or "",
                                "updated_at": now_str()})
+    sv.link_students(dept)
     sv.audit(u, "새친구등록", "students", s["id"], s["name"])
     return ui.note(f"{s['name']} 새친구를 등록했습니다."), _list(u, mode)
 

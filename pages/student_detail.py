@@ -109,6 +109,9 @@ def layout(sid=None, **_):
         years = html.Div([ui.badge(f"{s.get('year', '')}학년도 · {cn.get(s.get('class_id'), '반 미배정')}", "primary")] +
                          [html.A(ui.badge(f"{y}학년도 · {cn.get(r.get('class_id'), '반 미배정')}", "light", "text-dark border"),
                                  href=f"/students/{r['id']}") for y, r in other], className="mb-2")
+        if other:
+            years = html.Div([years, html.Div("사진과 개인정보는 모든 학년도에 똑같이 적용됩니다. (반·학년·상태는 학년도별)",
+                                              className="small-muted mb-2")])
     return ui.page(title, years, dcc.Store(id="sd-id", data=sid), dcc.Store(id="sd-photo-id", data=s.get("photo_file_id", "")),
                    dcc.Location(id="sd-loc", refresh=True),
                    dbc.Tabs(tabs, active_tab="info", className="mb-3"),
@@ -184,9 +187,7 @@ def upload_photo(contents, filename, sid):
     except Exception as e:
         return no_update, no_update, ui.note(f"사진 업로드 실패: {e}", "danger", 10000)
     if sid != "new":
-        old = store.get("students", sid).get("photo_file_id")
-        store.update("students", sid, {"photo_file_id": fid})
-        sv.delete_photo_if_unused(old)
+        sv.update_student(sid, {"photo_file_id": fid})
         sv.audit(u, "사진변경", "students", sid)
     return f"/file/{fid}", fid, ui.note("사진을 올렸습니다." + (" 저장 버튼을 눌러 등록을 마치세요." if sid == "new" else ""))
 
@@ -220,6 +221,7 @@ def save(n, sid, photo, *vals):
             return ui.note("담당 반 학생만 등록할 수 있습니다.", "danger"), no_update
         data.update({"dept_id": dept, "year": auth.current_year(), "class_id": new_class, "photo_file_id": photo or ""})
         row = store.insert("students", data)
+        sv.link_students(dept)
         sv.audit(u, "학생등록", "students", row["id"], row["name"])
         return no_update, f"/students/{row['id']}"
     s = store.get("students", sid)
@@ -227,7 +229,8 @@ def save(n, sid, photo, *vals):
         return ui.denied(), no_update
     if data["status"] in ("졸업", "이동") and s.get("status") not in ("졸업", "이동"):
         data["left_at"] = sv.today().isoformat()
-    store.update("students", sid, data)
+    sv.update_student(sid, data)
+    sv.link_students(s["dept_id"])
     msg = "저장했습니다."
     if new_class != s.get("class_id") and auth.is_full(u):
         sv.move_students(u, [sid], new_class, "개별 반 이동")
@@ -250,6 +253,9 @@ def delete(n, sid):
     store.delete_many("newcomers", [r["id"] for r in store.find("newcomers", student_id=sid)])
     store.delete_many("group_members", [r["id"] for r in store.find("group_members", student_id=sid)])
     store.delete_many("team_attendance", [r["id"] for r in store.find("team_attendance", student_id=sid)])
+    # 가운데 학년도를 지워도 앞뒤 학년도의 같은 학생은 계속 이어지게
+    store.update_many("students", [(r["id"], {"prev_id": s.get("prev_id", "")})
+                                   for r in store.find("students", prev_id=sid)])
     store.delete("students", sid)
     sv.delete_photo_if_unused(s.get("photo_file_id"))
     sv.audit(u, "학생삭제", "students", sid, s["name"])

@@ -26,9 +26,10 @@ def file_allowed(user, file_id):
     """파일 열람 권한: 학생 사진은 그 학생을 볼 수 있는 사람만, 영수증은 예산 권한자만."""
     if not user:
         return False
-    for s in store.all("students"):
-        if s.get("photo_file_id") == file_id:
-            return auth.can_view_student(user, s)
+    # 사진은 여러 학년도의 같은 학생이 함께 쓰므로 그중 한 줄이라도 볼 수 있으면 허용
+    owners = [s for s in store.all("students") if s.get("photo_file_id") == file_id]
+    if owners:
+        return any(auth.can_view_student(user, s) for s in owners)
     for e in store.all("expenses"):
         if e.get("receipt_file_id") == file_id:
             return auth.has(user, "budget_all") or e.get("requested_by") == user["name"]
