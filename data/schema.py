@@ -23,7 +23,8 @@ TABLES = {
     # years = 교사로 섬기는 학년도 (쉼표 구분, 비우면 모든 학년도)
     "staff": ["id", "dept_ids", "years", "name", "phone", "email", "birth", "address",
               "position", "ministry", "role", "class_ids", "username",
-              "password_hash", "active", "note", "created_at"],
+              "password_hash", "active", "note", "created_at",
+              "student_id"],  # 임원팀·예배팀 학생 계정이면 그 학생 id (개인정보는 학생 기록과 함께 바뀜)
     # 출석 (class_id = 출석 당시 반)
     "attendance": ["id", "date", "dept_id", "class_id", "student_id", "status",
                    "reason", "checked_by", "updated_at"],
@@ -58,7 +59,9 @@ TABLES = {
     # 예산 집행 (kind = 결산서의 세부내역: EXPENSE_KINDS, 행사가 아니면 빈칸)
     "expenses": ["id", "dept_id", "year", "date", "item_id", "title", "amount",
                  "participants", "content", "receipt_file_id", "status",
-                 "requested_by", "approved_by", "approved_at", "note", "created_at", "kind"],
+                 "requested_by", "approved_by", "approved_at", "note", "created_at", "kind",
+                 # requested_id = 등록한 계정 id, first_* = 1차(회계) 승인. approved_* 는 2차(부장집사) 승인 또는 반려
+                 "requested_id", "first_approved_by", "first_approved_at"],
     # 주일 예배 보고서 (부서·날짜별 1건) — 본문/제목/설교문은 '설교' 화면에서 등록
     "reports": ["id", "dept_id", "date", "prayer", "preacher", "scripture", "sermon_title",
                 "sermon_text", "sermon_file_id", "sermon_file_name", "notes", "events",
@@ -91,7 +94,8 @@ PRESENT_STATUS = {"출석", "지각", "온라인", "기타"}  # 결석만 결석
 STUDENT_STATUS = ["재적", "새친구", "휴면", "졸업", "이동"]
 VISIT_METHODS = ["전화", "문자", "방문", "만남", "기타"]
 NEWCOMER_STAGES = ["등록", "정착중", "정착완료", "반배정완료", "중단"]
-EXPENSE_STATUS = ["요청", "승인", "반려"]
+EXPENSE_STATUS = ["요청", "1차승인", "승인", "반려"]  # 요청 → 회계 1차 → 부장집사 2차(승인)
+EXPENSE_WAITING = {"요청", "1차승인"}
 EXPENSE_KINDS = {"임대비": "차량, 숙소 등", "행사비": "물품구입, 식사, 간식 등", "기타": ""}  # 결산서 세부내역: 설명
 PLAN_CATEGORIES = ["예배", "행사", "수련회", "교육", "봉사", "기타"]
 DOC_CATEGORIES = ["연간계획", "공과/교안", "행사자료", "회의록", "양식", "기타"]

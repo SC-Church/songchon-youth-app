@@ -20,7 +20,7 @@ def layout(**_):
     return ui.page("내 정보", dbc.Card(dbc.CardBody([
         html.Div([html.B(u["name"]), html.Span(f" · {u.get('position', '')} · {auth.ROLES.get(u['role'])}")]),
         html.Div(f"아이디: {u.get('username')}", className="small text-muted"),
-        html.Div(f"담당 반: {classes}", className="small text-muted"),
+        None if u.get("student_id") else html.Div(f"담당 반: {classes}", className="small text-muted"),
         html.Div(f"사역: {u.get('ministry') or '-'}", className="small text-muted"),
     ]), className="mb-3 shadow-sm"), dbc.Card(dbc.CardBody([
         html.Div("비밀번호 변경", className="fw-bold mb-2"),

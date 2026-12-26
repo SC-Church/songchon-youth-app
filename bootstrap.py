@@ -32,7 +32,7 @@ def file_allowed(user, file_id):
         return any(auth.can_view_student(user, s) for s in owners)
     for e in store.all("expenses"):
         if e.get("receipt_file_id") == file_id:
-            return auth.has(user, "budget_all") or e.get("requested_by") == user["name"]
+            return auth.has(user, "budget_all") or auth.owns_expense(user, e)
     for d in store.all("documents"):
         if d.get("file_id") == file_id:
             if auth.is_member_role(user):

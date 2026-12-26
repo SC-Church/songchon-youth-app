@@ -105,7 +105,7 @@ input{{font-size:16px!important}} .form-control:focus{{border-color:var(--gold);
 <div class="form-check mb-3"><input class="form-check-input" type="checkbox" id="remember" checked>
 <label class="form-check-label small" for="remember">이 기기에 아이디·비밀번호 저장 <span class="text-muted">(공용 기기에서는 꺼주세요)</span></label></div>
 <button class="btn btn-holy w-100 py-2">로그인</button></form>
-<div class="guide"><div>· 아이디: 교사 명단에 등록된 <b>휴대폰 번호</b> (숫자만, 예: 01012345678)</div>
+<div class="guide"><div>· 아이디: 등록된 <b>휴대폰 번호</b> (교사·임원팀·예배팀, 예: 01012345678)</div>
 <div>· 초기 비밀번호: <b>1225</b></div>
 <div>· 처음 로그인한 뒤 <b>내 정보</b>에서 비밀번호를 꼭 바꿔주세요.</div></div></div>
 <div class="foot">SONGCHON PRESBYTERIAN CHURCH</div></div>{js}</body></html>"""
@@ -137,6 +137,7 @@ def login():
     if not nxt.startswith("/") or nxt.startswith("//"):
         nxt = "/"
     if flask.request.method == "POST":
+        import services
         username = flask.request.form.get("username", "").strip()
         pw = flask.request.form.get("password", "")
         f = _fails.get(username, (0, 0))
@@ -144,13 +145,16 @@ def login():
             msg = "로그인 실패가 많아 5분간 잠겼습니다."
         else:
             user = next((s for s in store.all("staff")
-                         if s.get("username") == username and s.get("active") != "N"), None)
+                         if username and s.get("username") in (username, services.digits(username))
+                         and auth.account_open(s)), None)
             if user and auth.check_pw(user.get("password_hash"), pw):
                 _fails.pop(username, None)
                 flask.session.clear()
                 flask.session.permanent = True
                 flask.session["uid"] = user["id"]
-                import services
+                years = {g["year"] for g in auth.member_groups(user)}
+                if years and auth.default_year() not in years:  # 학생은 자기 팀이 있는 학년도로 시작
+                    flask.session["year"] = max(years)
                 services.audit(user, "로그인")
                 return flask.redirect(nxt)
             _fails[username] = (f[0] + 1, time.time())
@@ -301,7 +305,9 @@ def serve_layout():
         dbc.Collapse(dbc.Nav(links + [user_menu], navbar=True, className="ms-auto"),
                      id="nav-collapse", navbar=True, is_open=False),
     ], fluid=True), color=None, dark=True, sticky="top", expand="lg", className="navbar-holy")
-    bottom_hrefs = BOTTOM + {"officer": ["/officers"], "worship": ["/worship"]}.get(u["role"], [])
+    bottom_hrefs = BOTTOM + (["/budget"] + [t for t, r in (("/officers", "officer"), ("/worship", "worship"))
+                                            if u["role"] == r or t[1:] in auth.member_teams(u)]
+                             if auth.is_member_role(u) else [])
     bottom = html.Div([html.A([html.I(className=f"bi {ic}"), label], href=href, id=f"bn-{i}")
                        for i, (href, label, ic, perm) in enumerate(NAV)
                        if href in bottom_hrefs and (perm is None or auth.has(u, perm))], className="bottom-nav")

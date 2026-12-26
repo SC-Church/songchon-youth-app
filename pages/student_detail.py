@@ -254,6 +254,12 @@ def delete(n, sid):
     store.delete_many("group_members", [r["id"] for r in store.find("group_members", student_id=sid)])
     store.delete_many("team_attendance", [r["id"] for r in store.find("team_attendance", student_id=sid)])
     # 가운데 학년도를 지워도 앞뒤 학년도의 같은 학생은 계속 이어지게
+    others = [r for _, r in sv.linked_students(s)]
+    accounts = sv.student_accounts([sid])
+    if others:  # 다른 학년도 기록이 남아 있으면 로그인 계정은 그쪽으로 이어 둠
+        store.update_many("staff", [(a["id"], {"student_id": others[-1]["id"]}) for a in accounts])
+    else:
+        store.delete_many("staff", [a["id"] for a in accounts])
     store.update_many("students", [(r["id"], {"prev_id": s.get("prev_id", "")})
                                    for r in store.find("students", prev_id=sid)])
     store.delete("students", sid)

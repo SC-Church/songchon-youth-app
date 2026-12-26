@@ -453,6 +453,7 @@ def purge_expired(user):
         ch.update({"phone": "(파기됨)", "photo_file_id": ""})
         upd.append((s["id"], ch))
     store.update_many("students", upd)
+    store.delete_many("staff", [a["id"] for a in student_accounts(s["id"] for s in targets)])
     if upd:
         audit(user, "개인정보파기", "students", "", f"{len(upd)}명")
     return len(upd)
@@ -511,6 +512,99 @@ def update_student(sid, changes):
     if "photo_file_id" in shared:
         for fid in {r.get("photo_file_id") for r in [s] + others}:
             delete_photo_if_unused(fid)
+    _sync_account(s, shared, {s["id"]} | {r["id"] for r in others})
+
+
+def _sync_account(old, changes, ids):
+    """학생 정보가 바뀌면 로그인 계정에도 반영. 아이디가 전화번호면 새 번호로 바꿈"""
+    ch = {k: changes[k] for k in ("name", "phone", "birth", "address") if k in changes}
+    if not ch:
+        return
+    accounts = store.all("staff")
+    for a in accounts:
+        if a.get("student_id") not in ids:
+            continue
+        new = digits(ch.get("phone"))
+        up = dict(ch)
+        if new and a.get("username") == digits(old.get("phone")) and \
+                not any(x.get("username") == new and x["id"] != a["id"] for x in accounts):
+            up["username"] = new
+        store.update("staff", a["id"], up)
+
+
+def person_ids(sid):
+    """같은 학생의 모든 학년도 id"""
+    s = store.get("students", sid)
+    return {sid} | ({r["id"] for _, r in linked_students(s)} if s else set())
+
+
+def latest_student(sid):
+    """같은 학생의 가장 최근 학년도 기록"""
+    s = store.get("students", sid)
+    return max([s] + [r for _, r in linked_students(s)], key=lambda r: r.get("year", "")) if s else None
+
+
+def student_accounts(ids):
+    ids = set(ids)
+    return [a for a in store.all("staff") if a.get("student_id") and a["student_id"] in ids]
+
+
+def create_team_accounts(user, g):
+    """팀 구성원 학생들의 로그인 계정 만들기 (아이디 = 전화번호, 처음 비밀번호 = INITIAL_PASSWORD).
+
+    이미 있는 계정은 비밀번호를 그대로 두고, 중지된 계정은 다시 사용으로 바꿈.
+    반환: {"made": [이름], "no_phone": [이름], "clash": [이름]}
+    """
+    import auth
+    import config
+    out = {"made": [], "no_phone": [], "clash": []}
+    role = {"officers": "officer", "worship": "worship"}[auth.group_team(g)]
+    for p in group_people(g):
+        if p["kind"] != "s" or not p["person"]:
+            continue
+        s = latest_student(p["person"]["id"])
+        if s.get("status") in ("졸업", "이동"):
+            continue
+        phone = digits(s.get("phone"))
+        have = student_accounts(person_ids(s["id"]))
+        same_id = next((a for a in store.all("staff") if phone and a.get("username") == phone), None)
+        if not have and same_id and same_id.get("role") in auth.MEMBER_ROLES and same_id["name"] == s["name"] \
+                and not latest_student(same_id.get("student_id")):
+            store.update("staff", same_id["id"], {"student_id": s["id"]})  # 직접 만들어 둔 학생 계정
+            have = [{**same_id, "student_id": s["id"]}]
+        if have:
+            a = have[0]
+            ys = auth.staff_years(a)
+            ch = {}
+            if a.get("active") == "N":
+                ch["active"] = "Y"
+                out["made"].append(s["name"])
+            if ys and g["year"] not in ys:
+                ch["years"] = ",".join(sorted(ys + [g["year"]]))
+            if ch:
+                store.update("staff", a["id"], ch)
+            continue
+        if not phone:
+            out["no_phone"].append(s["name"])
+            continue
+        if same_id:
+            out["clash"].append(s["name"])
+            continue
+        store.insert("staff", {"student_id": s["id"], "name": s["name"], "phone": s["phone"], "birth": s.get("birth"),
+                               "address": s.get("address"), "position": p["position"] or "학생", "ministry": g["name"],
+                               "role": role, "dept_ids": g["dept_id"], "years": g["year"], "active": "Y",
+                               "username": phone, "password_hash": auth.hash_pw(config.INITIAL_PASSWORD)})
+        out["made"].append(s["name"])
+    audit(user, "학생계정생성", "staff", g["id"], f"{g['name']} {len(out['made'])}명")
+    return out
+
+
+def close_account_if_no_team(student_id):
+    """모든 팀에서 빠진 학생의 계정은 사용 중지"""
+    import auth
+    for a in student_accounts(person_ids(student_id)):
+        if auth.is_member_role(a) and not auth.member_groups(a):
+            store.update("staff", a["id"], {"active": "N"})
 
 
 def merge_shared(rows):
@@ -854,6 +948,8 @@ def report_staff(dept_id, year=None):
     names = {c["id"]: short_class(c["name"]) for c in classes}
     out = []
     for s in store.all("staff"):
+        if s.get("student_id"):  # 임원팀·예배팀 학생 계정
+            continue
         is_head = "부장" in (s.get("position") or "") + (s.get("ministry") or "")
         # 교역자(관리자 권한)는 빼되, 관리자 권한을 받은 부장은 교사 출결에 넣음
         if s.get("active") == "N" or (s.get("role") == "admin" and not is_head) or not auth.in_year(s, year):
@@ -1075,7 +1171,7 @@ def settlement_data(dept_id, year):
     for g in groups.values():
         g.sort(key=lambda x: (x["first"], x["name"]))
     ordered = sorted(groups.items(), key=lambda g: (not any(x["event"] for x in g[1]), g[0] == "기타", g[0]))
-    staff = [s for s in store.all("staff") if s.get("active") != "N" and auth.in_year(s, year)
+    staff = [s for s in store.all("staff") if s.get("active") != "N" and not s.get("student_id") and auth.in_year(s, year)
              and (dept_id in s["dept_ids"].split(",") if s.get("dept_ids") else s.get("role") == "accountant")]
     acc = next((s for s in staff if s.get("role") == "accountant"), None) or \
         next((s for s in staff if "회계" in (s.get("ministry") or "") + (s.get("position") or "")), {})

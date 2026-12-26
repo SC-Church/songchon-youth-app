@@ -57,17 +57,20 @@ def layout(team, gid=None, date=None):
                        _group_form(team, None) if manage else None, subtitle=subtitle)
     g = next((x for x in groups if x["id"] == gid), groups[0])
     d = date if sv.parse_date(date) else _default_date(g["id"])
-    tabs = [dbc.Tab(html.Div(_meeting_tab(team, u, g, d), className="pt-3"), label="모임·출석"),
-            dbc.Tab(html.Div(id="tm-history", className="pt-3"), label="모임 목록"),
-            dbc.Tab(html.Div([html.Div(id="gp-msg"), html.Div(id="gp-list"),
+    tabs = [dbc.Tab(html.Div([html.Div(id="gp-msg"), html.Div(id="gp-list"),
                               _member_form(u, dept) if manage else None,
-                              _group_form(team, g) if manage else None], className="pt-3"), label="구성원")]
+                              _group_form(team, g) if manage else None], className="pt-3"),
+                    label="구성원", tab_id="members"),
+            dbc.Tab(html.Div(_meeting_tab(team, u, g, d), className="pt-3"), label="모임·출석", tab_id="meeting"),
+            dbc.Tab(html.Div(id="tm-history", className="pt-3"), label="모임 목록", tab_id="history")]
+    # 메뉴로 들어오면 구성원부터, 모임 목록의 '열기'(날짜 지정)로 들어오면 그 모임을 보여줌
+    active = "meeting" if sv.parse_date(date) else "members"
     return ui.page(TITLE[team],
                    dcc.Store(id="tm-team", data=team), dcc.Store(id="tm-changed", data=0),
                    dcc.Store(id="tm-deleted", data=0),
                    html.Div(dbc.Select(id="tm-group", options=ui.opts(groups), value=g["id"], className="mb-3"),
                             style=None if len(groups) > 1 else {"display": "none"}),
-                   dbc.Tabs(tabs), subtitle=subtitle)
+                   dbc.Tabs(tabs, active_tab=active), subtitle=subtitle)
 
 
 def _meeting_tab(team, u, g, d):
@@ -122,7 +125,7 @@ def _meeting_tab(team, u, g, d):
 
 
 def _member_form(u, dept):
-    staff = [s for s in store.all("staff") if s.get("active") != "N" and auth.in_year(s)
+    staff = [s for s in store.all("staff") if s.get("active") != "N" and not s.get("student_id") and auth.in_year(s)
              and (not s.get("dept_ids") or dept in s["dept_ids"].split(","))]
     cn = sv.class_name_map()
     people = [{"label": f"(학생) {s['name']} {cn.get(s.get('class_id'), '')}".strip(), "value": "s:" + s["id"]}
@@ -132,7 +135,12 @@ def _member_form(u, dept):
         html.Div("구성원 추가", className="fw-bold mb-2"),
         dbc.Row([ui.field("사람", dbc.Select(id="gm-person", options=people), md=6, width=7),
                  ui.field("역할", dbc.Input(id="gm-pos", placeholder="회장/인도/건반"), md=6, width=5)]),
-        dbc.Button("구성원 추가", id="gm-add", size="sm", color="primary"),
+        dbc.Button("구성원 추가", id="gm-add", size="sm", color="primary", className="me-2"),
+        dbc.Button([html.I(className="bi bi-key me-1"), "학생 로그인 계정 만들기"], id="gm-accounts", size="sm",
+                   color="outline-primary"),
+        html.Div(f"이 팀 학생 중 계정이 없는 학생에게 계정을 만듭니다. 아이디는 학생 휴대폰 번호, 처음 비밀번호는 "
+                 f"{config.INITIAL_PASSWORD}입니다. 비밀번호 재설정·사용 중지는 '교사' 화면에서 합니다.",
+                 className="small text-muted mt-2"),
     ]), className="my-3 bg-light")
 
 
@@ -426,6 +434,20 @@ def render_members(gid, _m, _c):
         c[0] += r["status"] in PRESENT_STATUS
         c[1] += 1
     rows = []
+    accounts = {a["student_id"]: a for a in store.all("staff") if a.get("student_id")} if can_edit else {}
+
+    def login_badge(p):
+        if not can_edit or p["kind"] != "s" or not p["person"]:
+            return None
+        a = next((accounts[i] for i in sv.person_ids(p["person"]["id"]) if i in accounts), None)
+        if a and auth.account_open(a):
+            return ui.badge("로그인 가능", "success", "ms-2")
+        if a:
+            return ui.badge("로그인 중지", "secondary", "ms-2")
+        if not sv.digits(p["person"].get("phone")):
+            return html.A(ui.badge("전화번호 등록 필요", "warning", "ms-2"), href=f"/students/{p['person']['id']}")
+        return ui.badge("계정 없음", "light", "text-dark border ms-2")
+
     for p in sv.group_people(g):
         x = p["person"]
         if p["kind"] == "s":
@@ -437,6 +459,7 @@ def render_members(gid, _m, _c):
             ui.badge(p["position"] or "-", "primary"), html.Span(x.get("name", "(삭제됨)"), className="fw-bold me-2"),
             html.Span(sub, className="small-muted me-2"), ui.tel(phone),
             html.Span(f"출석 {c[0]}/{c[1]}", className="small-muted ms-2") if c else None,
+            login_badge(p),
             dbc.Button("×", id={"type": "gm-del", "id": p["member_id"]}, size="sm", color="link",
                        className="text-danger ms-auto p-0") if can_edit else None],
             className="d-flex align-items-center mb-1"))
@@ -490,6 +513,25 @@ def add_member(n, gid, person, pos):
     return ui.note("구성원을 추가했습니다.")
 
 
+@callback(Output("gp-msg", "children", allow_duplicate=True), Input("gm-accounts", "n_clicks"),
+          State("tm-group", "value"), prevent_initial_call=True)
+def make_accounts(n, gid):
+    if not n:
+        raise PreventUpdate
+    u, g = _view(gid)
+    if not auth.has(u, "groups_edit") or not auth.has(u, "staff_manage"):
+        raise PreventUpdate
+    r = sv.create_team_accounts(u, g)
+    msg = f"로그인할 수 있게 된 학생 {len(r['made'])}명" + (f": {', '.join(r['made'])}" if r["made"] else "") + "."
+    if r["made"]:
+        msg += f" 아이디는 휴대폰 번호, 처음 비밀번호는 {config.INITIAL_PASSWORD}입니다."
+    if r["no_phone"]:
+        msg += f" 전화번호가 없어 만들지 못함: {', '.join(r['no_phone'])}."
+    if r["clash"]:
+        msg += f" 같은 번호의 계정이 이미 있어 만들지 못함: {', '.join(r['clash'])}."
+    return ui.note(msg, "warning" if r["no_phone"] or r["clash"] else "success", duration=20000)
+
+
 @callback(Output("gp-msg", "children", allow_duplicate=True), Input({"type": "gm-del", "id": ALL}, "n_clicks"),
           prevent_initial_call=True)
 def del_member(clicks):
@@ -501,4 +543,6 @@ def del_member(clicks):
         raise PreventUpdate
     _view(m["group_id"])
     store.delete("group_members", m["id"])
+    if m.get("student_id"):
+        sv.close_account_if_no_team(m["student_id"])
     return ui.note("구성원을 뺐습니다. 지난 출석 기록은 그대로 남습니다.")

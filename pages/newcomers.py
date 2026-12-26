@@ -22,7 +22,7 @@ def layout(**_):
         return ui.page("새친구", ui.no_dept())
     classes = auth.visible_classes(u, dept)
     year = auth.current_year()
-    staff = [s for s in store.all("staff") if s.get("active") != "N" and auth.in_year(s, year) and
+    staff = [s for s in store.all("staff") if s.get("active") != "N" and not s.get("student_id") and auth.in_year(s, year) and
              (not s.get("dept_ids") or dept in s["dept_ids"].split(","))]
     form = None
     if auth.has(u, "students_edit"):

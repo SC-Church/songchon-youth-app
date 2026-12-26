@@ -37,11 +37,10 @@ PERMS = {
     "plans_edit": FULL,
     "docs": ALL,
     "docs_upload": {"admin", "head", "teacher", "accountant"},
-    "budget": {"admin", "head", "accountant", "viewer", "teacher"},
+    "budget": {"admin", "head", "accountant", "viewer", "teacher", "officer", "worship"},
     "budget_all": {"admin", "head", "accountant", "viewer"},
     "budget_edit": {"admin", "head", "accountant"},
-    "budget_request": {"admin", "head", "accountant", "teacher"},
-    "budget_approve": FULL,
+    "budget_request": {"admin", "head", "accountant", "teacher", "officer", "worship"},  # 승인은 can_approve_expense
     "stats": {"admin", "head", "teacher", "assistant", "viewer"},
     "admin": FULL,
     "audit": FULL,
@@ -71,13 +70,65 @@ def current_user():
     if not uid:
         return None
     u = store.get("staff", uid)
+    return u if account_open(u) else None
+
+
+def account_open(u):
+    """로그인할 수 있는 계정인지. 학생 계정은 그 학생이 졸업·이동하거나 삭제되면 막힘"""
     if not u or u.get("active") == "N":
-        return None
-    return u
+        return False
+    if u.get("student_id"):
+        import services
+        s = services.latest_student(u["student_id"])
+        return bool(s) and s.get("status") not in ("졸업", "이동")
+    return True
 
 
 def has(user, perm):
-    return bool(user) and user.get("role") in PERMS.get(perm, set())
+    if not user:
+        return False
+    if user.get("role") in PERMS.get(perm, set()):
+        return True
+    # 두 팀을 겸하는 학생: 역할은 하나지만 구성원으로 등록된 팀 화면은 모두 이용
+    return perm in ("officers", "worship") and bool(user.get("student_id")) and perm in member_teams(user)
+
+
+def member_teams(user, year=None):
+    """학생 계정이 구성원으로 들어 있는 팀 {'officers', 'worship'} (year 를 주면 그 학년도 팀만)"""
+    return {group_team(g) for g in member_groups(user) if not year or g.get("year") == year}
+
+
+def member_groups(user):
+    if not user.get("student_id"):
+        return []
+    import services
+    ids = services.person_ids(user["student_id"])
+    gids = {m["group_id"] for m in store.all("group_members") if m.get("student_id") in ids}
+    return [g for g in store.all("groups") if g["id"] in gids]
+
+
+# ---------------- 예산 집행 승인: 1차 회계 → 2차 부장집사 ----------------
+def is_head(user):
+    """부장집사: 부장 권한이거나, 관리자 권한을 받은 부장"""
+    if not user:
+        return False
+    return user.get("role") == "head" or (user.get("role") == "admin" and "부장" in
+                                          (user.get("position") or "") + (user.get("ministry") or ""))
+
+
+def can_approve_expense(user, e):
+    """이 집행 내역을 지금 승인·반려할 차례인 사람인지"""
+    if not user or e.get("dept_id") not in allowed_dept_ids(user):
+        return False
+    return (e.get("status") == "요청" and user.get("role") == "accountant") or \
+        (e.get("status") == "1차승인" and is_head(user))
+
+
+def owns_expense(user, e):
+    """본인이 등록한 집행인지 (예전 기록에는 계정 id 가 없어 이름으로 확인, 학생 계정은 id 로만)"""
+    if e.get("requested_id"):
+        return e["requested_id"] == user["id"]
+    return not user.get("student_id") and e.get("requested_by") == user["name"]
 
 
 def is_member_role(user):
@@ -223,10 +274,12 @@ def can_view_group(user, g):
 
 def can_run_group(user, g):
     """모임 계획·결과, 자료, 출석을 입력할 수 있는지:
-    전도사·부장, 그 팀 계정(임원/예배팀원), 사역란(staff.ministry)에 그 팀이 적힌 사람, 그룹 구성원으로 등록된 교사"""
+    전도사·부장, 그 팀 구성원인 학생 계정, 그 팀 역할(임원/예배팀원), 사역란(staff.ministry)에 그 팀이 적힌 사람, 그룹 구성원으로 등록된 교사"""
     if not can_view_group(user, g) or user.get("role") == "viewer":
         return False
     team = group_team(g)
+    if user.get("student_id") and not is_full(user):  # 학생은 그 학년도에 구성원으로 있는 팀만
+        return team in member_teams(user, g.get("year"))
     if is_full(user) or user.get("role") == {"officers": "officer", "worship": "worship"}[team]:
         return True
     words = ("임원",) if team == "officers" else ("예배팀", "찬양팀")

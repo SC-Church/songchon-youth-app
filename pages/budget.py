@@ -14,7 +14,7 @@ import services as sv
 import ui
 from data import store
 from data.base import now_str
-from data.schema import EXPENSE_KINDS
+from data.schema import EXPENSE_KINDS, EXPENSE_WAITING
 
 dash.register_page(__name__, path="/budget", title="예산 관리", name="예산")
 
@@ -41,7 +41,7 @@ def layout(**_):
         dbc.Button("항목 추가", id="bi-add", size="sm", color="primary"),
     ]), className="mb-3 bg-light") if auth.has(u, "budget_edit") else None
     exp_form = dbc.Card(dbc.CardBody([
-        html.Div("예산 집행 등록" + ("" if auth.has(u, "budget_approve") else " (전도사·부장 승인 후 반영)"), className="fw-bold mb-2"),
+        html.Div("예산 집행 등록 (1차 회계 · 2차 부장집사 승인 후 반영)", className="fw-bold mb-2"),
         dbc.Row([ui.field("사용일", dbc.Input(id="ex-date", type="date", value=sv.today().isoformat()), md=3, width=6),
                  ui.field("예산 항목", dbc.Select(id="ex-item", options=[]), md=3, width=6),
                  ui.field("세부내역 (행사만)", dbc.Select(id="ex-kind", options=KIND_OPTS, value="-"), md=3, width=12),
@@ -67,16 +67,16 @@ def layout(**_):
 def _data(u, year):
     items, exps = sv.budget_data(auth.current_dept_id(u), year)
     if not auth.has(u, "budget_all"):
-        exps = [e for e in exps if e.get("requested_by") == u["name"]]
+        exps = [e for e in exps if auth.owns_expense(u, e)]
     return items, exps
 
 
 def _expense_row(u, e, names):
     btns = []
-    if auth.has(u, "budget_approve") and e["status"] == "요청":
-        btns += [dbc.Button("승인", id={"type": "ex-ok", "id": e["id"]}, size="sm", color="success", className="me-1 py-0"),
+    if auth.can_approve_expense(u, e):
+        btns += [dbc.Button("1차 승인" if e["status"] == "요청" else "2차 승인", id={"type": "ex-ok", "id": e["id"]}, size="sm", color="success", className="me-1 py-0"),
                  dbc.Button("반려", id={"type": "ex-no", "id": e["id"]}, size="sm", color="outline-secondary", className="me-1 py-0")]
-    if auth.is_full(u) or (e.get("requested_by") == u["name"] and e["status"] == "요청"):
+    if auth.is_full(u) or (auth.owns_expense(u, e) and e["status"] == "요청"):
         btns.append(dbc.Button("삭제", id={"type": "ex-del", "id": e["id"]}, size="sm", color="link", className="text-danger p-0"))
     kind = e.get("kind") or ""
     return [
@@ -87,8 +87,9 @@ def _expense_row(u, e, names):
         html.Div([e["title"], html.Div(e["content"], className="small-muted") if e.get("content") else None],
                  className="expense-title"),
         f"{sv.to_int(e['amount']):,}", e.get("participants") or "-",
-        ui.badge(e["status"], {"승인": "success", "반려": "secondary"}.get(e["status"], "warning")),
-        f"{e.get('requested_by') or '-'} / {e.get('approved_by') or '-'}",
+        ui.badge({"요청": "회계 승인 대기", "1차승인": "부장 승인 대기"}.get(e["status"], e["status"]),
+                 {"승인": "success", "반려": "secondary", "1차승인": "info"}.get(e["status"], "warning")),
+        f"{e.get('requested_by') or '-'} / {e.get('first_approved_by') or '-'} / {e.get('approved_by') or '-'}",
         html.A([html.I(className="bi bi-receipt me-1"), "보기"], href=f"/file/{e['receipt_file_id']}", target="_blank")
         if e.get("receipt_file_id") else html.Span("없음", className="text-danger"),
         html.Div(btns)]
@@ -120,7 +121,7 @@ def render(year, _):
                          if auth.has(u, "budget_edit") and not b.get("other_year") else ""])
         rows.append([html.B("합계"), "", "", html.B(f"{tb:,}"), html.B(f"{ts:,}"), html.B(f"{tb - ts:,}"),
                      f"{round(100 * ts / max(1, tb))}%", ""])
-        pend = sum(sv.to_int(e["amount"]) for e in exps if e["status"] == "요청")
+        pend = sum(sv.to_int(e["amount"]) for e in exps if e["status"] in EXPENSE_WAITING)
         summary = dbc.Card(dbc.CardBody([html.Div(f"{year}년 예산 현황 (승인 대기 {pend:,}원)", className="fw-bold mb-2"),
                                          ui.table(["분류", "항목", "행사 일시", "예산", "집행", "잔액", "집행률", ""], rows)]),
                            className="mb-3 shadow-sm")
@@ -133,7 +134,7 @@ def render(year, _):
                   dbc.Button([html.I(className="bi bi-file-earmark-excel me-1"), "엑셀 다운로드"], id="ex-export",
                              color="outline-success", size="sm", disabled=not exps)],
                  className="d-flex justify-content-between align-items-center mb-2"),
-        ui.table(["사용일", "예산 항목", "세부내역", "내역", "금액(원)", "인원", "상태", "등록 / 승인", "영수증", ""],
+        ui.table(["사용일", "예산 항목", "세부내역", "내역", "금액(원)", "인원", "상태", "등록 / 1차 / 2차", "영수증", ""],
                  rows, "expense-table") if rows else dbc.Alert("집행 내역이 없습니다.", color="light"),
     ], className="mb-3")
     return summary, exp_view, [{"label": v, "value": k} for k, v in names.items()
@@ -170,21 +171,25 @@ def add_expense(n, year, d, item, title, amount, people, content, receipt, rname
         raise PreventUpdate
     if not d or not item or not (title or "").strip() or not amount:
         return ui.note("사용일, 예산 항목, 내역, 금액을 입력하세요.", "danger")
+    b = store.get("budget_items", item)
+    if not b or b.get("dept_id") != auth.current_dept_id(u):
+        return ui.note("예산 항목을 다시 선택하세요.", "danger")
     fid = ""
     if receipt:
         try:
             fid = sv.save_upload(receipt, f"영수증_{d}_{rname or 'receipt.jpg'}", "receipt")
         except Exception as e:
             return ui.note(f"영수증 업로드 실패: {e}", "danger", 10000)
-    auto = auth.has(u, "budget_approve")
+    first = u.get("role") == "accountant"  # 회계가 직접 등록한 것은 1차 승인까지 된 것으로 봄
     store.insert("expenses", {"dept_id": auth.current_dept_id(u), "year": d[:4], "date": d, "item_id": item,
                               "kind": kind if kind in EXPENSE_KINDS else "",
                               "title": title.strip(), "amount": str(sv.to_int(amount)), "participants": str(people or ""),
-                              "content": content or "", "receipt_file_id": fid, "status": "승인" if auto else "요청",
-                              "requested_by": u["name"], "approved_by": u["name"] if auto else "",
-                              "approved_at": now_str() if auto else ""})
+                              "content": content or "", "receipt_file_id": fid, "status": "1차승인" if first else "요청",
+                              "requested_by": u["name"], "requested_id": u["id"],
+                              "first_approved_by": u["name"] if first else "",
+                              "first_approved_at": now_str() if first else ""})
     sv.audit(u, "예산집행등록", "expenses", "", f"{title} {amount}")
-    return ui.note("집행 내역을 등록했습니다." + ("" if auto else " 승인 후 예산에 반영됩니다."))
+    return ui.note("집행 내역을 등록했습니다." + (" 부장집사" if first else " 회계 1차, 부장집사 2차") + " 승인 후 예산에 반영됩니다.")
 
 
 @callback(Output("bg-msg", "children", allow_duplicate=True), Input({"type": "ex-ok", "id": ALL}, "n_clicks"),
@@ -206,13 +211,19 @@ def actions(*_):
     if not e:
         raise PreventUpdate
     if t["type"] in ("ex-ok", "ex-no"):
-        if not auth.has(u, "budget_approve"):
-            raise PreventUpdate
-        st = "승인" if t["type"] == "ex-ok" else "반려"
-        store.update("expenses", e["id"], {"status": st, "approved_by": u["name"], "approved_at": now_str()})
+        if not auth.can_approve_expense(u, e):
+            return ui.note("지금 승인할 차례가 아니거나 이미 처리된 내역입니다.", "warning")
+        if t["type"] == "ex-no":
+            st, ch = "반려", {"status": "반려", "approved_by": u["name"], "approved_at": now_str()}
+        elif e["status"] == "요청":
+            st, ch = "1차승인", {"status": "1차승인", "first_approved_by": u["name"], "first_approved_at": now_str()}
+        else:
+            st, ch = "승인", {"status": "승인", "approved_by": u["name"], "approved_at": now_str()}
+        store.update("expenses", e["id"], ch)
         sv.audit(u, f"예산{st}", "expenses", e["id"], e["title"])
-        return ui.note(f"'{e['title']}' {st} 처리했습니다.")
-    if not (auth.is_full(u) or (e.get("requested_by") == u["name"] and e["status"] == "요청")):
+        return ui.note(f"'{e['title']}' " + {"1차승인": "1차 승인했습니다. 부장집사 승인을 기다립니다.",
+                                              "승인": "최종 승인했습니다.", "반려": "반려했습니다."}[st])
+    if not (auth.is_full(u) or (auth.owns_expense(u, e) and e["status"] == "요청")):
         raise PreventUpdate
     if e.get("receipt_file_id"):
         store.delete_file(e["receipt_file_id"])
@@ -251,14 +262,14 @@ def _detail_rows(items, exps):
     return [{"사용일": e["date"], "월": e["date"][:7], "분류": by_id.get(e["item_id"], {}).get("category", ""),
              "항목": by_id.get(e["item_id"], {}).get("name", ""), "세부내역": e.get("kind") or "", "내역": e["title"],
              "금액": sv.to_int(e["amount"]), "참여인원": sv.to_int(e.get("participants")) or "", "내용": e.get("content"),
-             "상태": e["status"], "등록": e.get("requested_by"), "승인": e.get("approved_by"),
+             "상태": e["status"], "등록": e.get("requested_by"), "1차승인": e.get("first_approved_by"), "승인": e.get("approved_by"),
              "영수증": "있음" if e.get("receipt_file_id") else "없음"} for e in exps]
 
 
 def expense_workbook(dept_name, year, rows):
     """집행 내역 표 한 장짜리 엑셀 (인쇄하면 A4 가로 한 폭)"""
     cols = {"번호": 6, "사용일": 12, "분류": 12, "항목": 20, "세부내역": 10, "내역": 28, "금액": 13, "참여인원": 9,
-            "내용": 32, "상태": 8, "등록": 10, "승인": 10, "영수증": 8}
+            "내용": 32, "상태": 8, "등록": 10, "1차승인": 10, "승인": 10, "영수증": 8}
     wb = Workbook()
     ws = wb.active
     ws.title = "집행 내역"
@@ -272,9 +283,9 @@ def expense_workbook(dept_name, year, rows):
     for i, r in enumerate(rows, 1):
         ws.append([i if c == "번호" else r[c] for c in cols])
     for st in ("승인", "요청"):
-        s = sum(r["금액"] for r in rows if r["상태"] == st)
+        s = sum(r["금액"] for r in rows if (r["상태"] == st if st == "승인" else r["상태"] in EXPENSE_WAITING))
         if st == "승인" or s:
-            ws.append(["승인 합계" if st == "승인" else "승인 대기"] + [None] * 5 + [s] + [None] * 6)
+            ws.append(["승인 합계" if st == "승인" else "승인 대기"] + [None] * 5 + [s] + [None] * 7)
             ws.merge_cells(start_row=ws.max_row, start_column=1, end_row=ws.max_row, end_column=6)
     last = 3 + len(rows)
     for row in ws.iter_rows(min_row=3):

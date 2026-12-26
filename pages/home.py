@@ -4,6 +4,7 @@ import plotly.graph_objects as go
 from dash import dcc, html
 
 import auth
+import config
 import services as sv
 import ui
 from data import store
@@ -23,6 +24,9 @@ def layout(**_):
         children.append(dbc.Alert(["초기 비밀번호를 사용 중입니다. ",
                                    html.A("내 정보", href="/me"), "에서 비밀번호를 바꿔주세요."],
                                   color="danger"))
+    if u.get("student_id") and auth.check_pw(u.get("password_hash"), config.INITIAL_PASSWORD):
+        children.append(dbc.Alert(["처음 비밀번호를 사용 중입니다. ", html.A("내 정보", href="/me"),
+                                   "에서 나만 아는 비밀번호로 바꿔주세요."], color="warning"))
     cards = []
     if auth.has(u, "students"):
         students = sv.visible_students(u, dept)
@@ -82,13 +86,16 @@ def layout(**_):
         y = auth.current_year()
         budget = sum(sv.to_int(b["amount"]) for b in store.find("budget_items", dept_id=dept, year=y))
         spent = sum(sv.to_int(e["amount"]) for e in store.find("expenses", dept_id=dept, year=y) if e["status"] == "승인")
-        pending = len([e for e in store.find("expenses", dept_id=dept) if e["status"] == "요청"])
+        exps = store.find("expenses", dept_id=dept)
+        first, second = (sum(e["status"] == st for e in exps) for st in ("요청", "1차승인"))
+        mine = sum(auth.can_approve_expense(u, e) for e in exps)
         children.append(dbc.Card(dbc.CardBody([
             html.Div([html.Span(f"{y}년 예산", className="fw-bold"), html.A("예산 관리", href="/budget", className="small")],
                      className="d-flex justify-content-between mb-2"),
             html.Div(f"예산 {sv.won(budget)} · 집행 {sv.won(spent)} ({round(100 * spent / max(1, budget))}%)"),
             dbc.Progress(value=min(100, 100 * spent / max(1, budget)), className="my-2", style={"height": "8px"}),
-            html.Div(f"승인 대기 {pending}건", className="small text-muted")]), className="mb-3 shadow-sm"))
+            html.Div(f"승인 대기: 회계 1차 {first}건 · 부장집사 2차 {second}건", className="small text-muted"),
+            html.A(f"내가 승인할 집행 {mine}건", href="/budget", className="small fw-bold text-danger") if mine else None]), className="mb-3 shadow-sm"))
     hero = html.Div(html.Div([
         html.Div(auth.ROLES.get(u["role"], ""), className="role"),
         html.H2(f"안녕하세요, {u['name']}님"),

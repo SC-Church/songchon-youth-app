@@ -58,7 +58,8 @@ def layout(**_):
     else:
         form = dbc.Select(id="sf-id", options=[], style={"display": "none"})
     return ui.page(f"{auth.current_year()}학년도 교사·교역자", form, html.Div(id="sf-list"),
-                   subtitle="사역을 그만둔 분은 '중지'로 바꾸면 즉시 로그인·열람 권한이 회수됩니다.")
+                   subtitle="사역을 그만둔 분은 '중지'로 바꾸면 즉시 로그인·열람 권한이 회수됩니다. "
+                            "임원팀·예배팀 학생 계정은 각 팀의 '구성원' 탭에서 만듭니다.")
 
 
 @callback(Output("sf-list", "children"), Output("sf-id", "options"), Input("sf-msg", "children"))
@@ -73,7 +74,7 @@ def render(_):
     for s in staff:
         classes = ", ".join(cn.get(c, "") for c in (s.get("class_ids") or "").split(",") if c)
         rows.append([html.Span([s["name"], ui.badge("중지", "secondary", "ms-1") if s.get("active") == "N" else None]),
-                     s.get("position", ""), auth.ROLES.get(s.get("role"), s.get("role")), classes, s.get("ministry", ""),
+                     [s.get("position", ""), ui.badge("학생", "info", "ms-1") if s.get("student_id") else None], auth.ROLES.get(s.get("role"), s.get("role")), classes, s.get("ministry", ""),
                      ui.tel(s.get("phone"))])
     opts = [{"label": "(새로 등록)", "value": ""}] + [{"label": f"{s['name']} ({s.get('username') or '-'})", "value": s["id"]}
                                                     for s in staff]
@@ -140,6 +141,8 @@ def save(n, sid, *vals):
         login_msg = " (전화번호나 아이디가 없어 아직 로그인할 수 없습니다)"
     if sid:
         store.update("staff", sid, data)
+        if old.get("student_id"):  # 학생 계정이면 학생 기록에도 같은 정보로
+            sv.update_student(old["student_id"], {k: data[k] for k in ("name", "phone", "birth", "address")})
         sv.audit(u, "교사수정", "staff", sid, data["name"] + (" (비밀번호 변경)" if v["password"] else ""))
         return ui.note(f"{data['name']} 정보를 저장했습니다." + login_msg, duration=15000 if login_msg else 4000)
     s = store.insert("staff", data)
